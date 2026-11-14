@@ -629,6 +629,28 @@ router.post('/:conversationId/polls/:pollId/close',
   }
 );
 
+// 4.10 Xóa poll
+router.delete('/:conversationId/polls/:pollId',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    param('pollId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.deletePoll(
+        req.userId!,
+        req.params.conversationId,
+        req.params.pollId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
 // 5. Quản lý Call (Cuộc gọi)
 
 // 5.1 Bắt đầu cuộc gọi
@@ -985,6 +1007,63 @@ router.post('/:conversationId/disband',
       res.json({ message: 'Group disbanded' });
     } catch (e: any) {
       res.status(403).json({ message: e.message });
+    }
+  }
+);
+
+// 7. Link & Mã QR mời nhóm
+router.get('/:conversationId/invite-link',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.getOrCreateGroupInviteLink(
+        req.params.conversationId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  }
+);
+
+router.post('/:conversationId/invite-link/reset',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.resetGroupInviteLink(
+        req.userId!,
+        req.params.conversationId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
+router.post('/join-by-code/:inviteCode',
+  authenticate,
+  [
+    param('inviteCode').isString().isLength({ min: 4, max: 20 }),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.joinGroupByInviteCode(
+        req.userId!,
+        req.params.inviteCode
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
     }
   }
 );

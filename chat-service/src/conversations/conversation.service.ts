@@ -21,7 +21,7 @@ import {
 } from '../db';
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { notifyNewConversation, notifySystemEvent, notifyCallStarted, notifyGroupCallStarted } from '../notifier';
-import { cacheGet, cacheSet, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
+import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
 
 function invalidateConversationListCache(memberIds: string[]) {
   memberIds.forEach(memberId => {
@@ -1521,6 +1521,31 @@ export async function closePoll(
   return updatedPoll;
 }
 
+export async function deletePoll(
+  userId: string,
+  conversationId: string,
+  pollId: string
+) {
+  const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
+  if (!poll) {
+    throw new Error('Poll not found');
+  }
+
+  const member = await checkMembership(userId, conversationId);
+  const canDelete = poll.createdBy === userId || 
+                    member.role === 'OWNER' || 
+                    member.role === 'ADMIN';
+
+  if (!canDelete) {
+    throw new Error('You do not have permission to delete this poll');
+  }
+
+  await pollVoteRepo().delete({ pollId });
+  await pollRepo().delete({ id: pollId });
+
+  return { success: true, message: 'Poll deleted successfully' };
+}
+
 // 5. Quản lý Call (Cuộc gọi)
 
 export async function getIceServers() {
@@ -2030,4 +2055,41 @@ export async function disbandGroup(
   await conversationRepo().delete({ id: conversationId });
   
   return { message: 'Group disbanded successfully' };
+}
+
+// 7. Quản lý Link & Mã QR Mời Nhóm
+
+export async function getOrCreateGroupInviteLink(conversationId: string) {
+  const existingCode = await cacheGet<string>(`group:invite:code:${conversationId}`);
+  if (existingCode) {
+    return { inviteCode: existingCode, inviteLink: `/join-group/${existingCode}` };
+  }
+  const newCode = Math.random().toString(36).substring(2, 10).toUpperCase();
+  await cacheSet(`group:invite:code:${conversationId}`, newCode, 86400 * 30);
+  await cacheSet(`group:invite:${newCode}`, conversationId, 86400 * 30);
+  return { inviteCode: newCode, inviteLink: `/join-group/${newCode}` };
+}
+
+export async function resetGroupInviteLink(userId: string, conversationId: string) {
+  const member = await checkMembership(userId, conversationId);
+  if (member.role !== 'OWNER' && member.role !== 'ADMIN') {
+    throw new Error('Chỉ Trưởng hoặc Phó nhóm mới có quyền đặt lại liên kết tham gia');
+  }
+
+  const existingCode = await cacheGet<string>(`group:invite:code:${conversationId}`);
+  if (existingCode) {
+    await cacheDelete(`group:invite:${existingCode}`);
+  }
+  const newCode = Math.random().toString(36).substring(2, 10).toUpperCase();
+  await cacheSet(`group:invite:code:${conversationId}`, newCode, 86400 * 30);
+  await cacheSet(`group:invite:${newCode}`, conversationId, 86400 * 30);
+  return { inviteCode: newCode, inviteLink: `/join-group/${newCode}` };
+}
+
+export async function joinGroupByInviteCode(userId: string, inviteCode: string) {
+  const conversationId = await cacheGet<string>(`group:invite:${inviteCode.toUpperCase()}`);
+  if (!conversationId) {
+    throw new Error('Mã mời không hợp lệ hoặc đã hết hạn');
+  }
+  return await addMembers(userId, conversationId, [userId]);
 }
