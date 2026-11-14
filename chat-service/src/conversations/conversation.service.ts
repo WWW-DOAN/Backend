@@ -1212,13 +1212,30 @@ export async function listPolls(
     .limit(limit)
     .offset(offset)
     .getMany();
-  
+
+  if (polls.length === 0) {
+    return {
+      data: [],
+      meta: {
+        total: 0,
+        page,
+        limit,
+        totalPages: 0,
+        hasNext: false,
+        hasPrev: page > 1,
+      },
+    };
+  }
+
   // Get vote counts for each poll
-  const pollIds = polls.map(p => p.id);
-  const votes = await voteRepo()
-    .createQueryBuilder('v')
-    .where('v.poll_id IN (:...ids)', { ids: pollIds })
-    .getMany();
+  const pollIds = polls.map((p) => p.id);
+  const votes =
+    pollIds.length > 0
+      ? await voteRepo()
+          .createQueryBuilder('v')
+          .where('v.poll_id IN (:...ids)', { ids: pollIds })
+          .getMany()
+      : [];
   
   const voteMap = new Map<string, any[]>();
   votes.forEach(vote => {
