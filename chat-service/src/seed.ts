@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { randomUUID } from 'crypto';
 import axios from 'axios';
-import { AppDataSource, ensureDatabase, Conversation, ConversationMember, Message } from './db';
+import { AppDataSource, ensureDatabase, Conversation, ConversationMember, Message, MessagePin, ConversationPoll, PollVote } from './db';
 
 interface AuthUser {
   id: string;
@@ -148,8 +148,11 @@ async function seed() {
         })
       ));
 
-      for (const msg of groupMessages) {
+      let firstMsgId = '';
+      for (let i = 0; i < groupMessages.length; i++) {
+        const msg = groupMessages[i];
         const msgId = msg === lastGroupMsg ? lastGroupMsgId : randomUUID();
+        if (i === 0) firstMsgId = msgId;
         await messageRepo.save(messageRepo.create({
           id: msgId,
           conversationId: groupConvId,
@@ -162,9 +165,87 @@ async function seed() {
         }));
       }
 
-      console.log('[Seed] GROUP conversation: IUH - Nhóm Chat (5 members)');
+      // Pin first message
+      if (firstMsgId) {
+        const pinRepo = AppDataSource.getRepository(MessagePin);
+        await pinRepo.save(pinRepo.create({
+          id: randomUUID(),
+          conversationId: groupConvId,
+          messageId: firstMsgId,
+          pinnedBy: u1.id,
+        }));
+      }
+
+      // Create a sample poll
+      const pollRepo = AppDataSource.getRepository(ConversationPoll);
+      await pollRepo.save(pollRepo.create({
+        id: randomUUID(),
+        conversationId: groupConvId,
+        createdBy: u1.id,
+        question: 'Thời gian họp báo cáo tiến độ đồ án Zalo Clone?',
+        options: [
+          { id: 'opt-1', text: 'Sáng thứ 2 (08:30)', votesCount: 2 },
+          { id: 'opt-2', text: 'Chiều thứ 4 (14:00)', votesCount: 3 },
+          { id: 'opt-3', text: 'Tối thứ 6 (19:30)', votesCount: 1 },
+        ],
+        allowMultiple: false,
+        allowAddOption: true,
+        isAnonymous: false,
+        status: 'OPEN',
+      }));
+
+      console.log('[Seed] GROUP conversation: IUH - Nhóm Chat (5 members, with pin and poll)');
     } else {
       console.log('[Seed] GROUP conversation already exists or missing users, skipping');
+    }
+
+    // ─── DIRECT u1 <-> u3 ──────────────────────────────────────────────────
+    if (u1 && u3) {
+      const directKey13 = [u1.id, u3.id].sort().join(':');
+      const existing13 = await conversationRepo.findOneBy({ directKey: directKey13 });
+      if (!existing13) {
+        const convId = randomUUID();
+        const lastMsgId = randomUUID();
+        await conversationRepo.save(conversationRepo.create({
+          id: convId,
+          type: 'DIRECT',
+          title: u3.displayName,
+          createdBy: u1.id,
+          directKey: directKey13,
+          lastMessageId: lastMsgId,
+          lastMessagePreview: 'Mình xong rồi nha A, đang test trên local.',
+          lastMessageAt: now,
+          createdAt: now,
+          updatedAt: now,
+        }));
+        await memberRepo.save([
+          memberRepo.create({ conversationId: convId, userId: u1.id, role: 'MEMBER', lastReadAt: now, joinedAt: now }),
+          memberRepo.create({ conversationId: convId, userId: u3.id, role: 'MEMBER', lastReadAt: now, joinedAt: now }),
+        ]);
+        await messageRepo.save([
+          messageRepo.create({
+            id: randomUUID(),
+            conversationId: convId,
+            senderId: u1.id,
+            contentType: 'TEXT',
+            content: 'Alo C ơi, bạn làm xong phần chức năng gọi chưa?',
+            type: 'text',
+            createdAt: new Date(now.getTime() - 60000),
+            updatedAt: new Date(now.getTime() - 60000),
+          }),
+          messageRepo.create({
+            id: lastMsgId,
+            conversationId: convId,
+            senderId: u3.id,
+            contentType: 'TEXT',
+            content: 'Mình xong rồi nha A, đang test trên local.',
+            type: 'text',
+            createdAt: now,
+            updatedAt: now,
+          }),
+        ]);
+        console.log(`[Seed] DIRECT conversation: ${u1.displayName} <-> ${u3.displayName}`);
+      }
     }
 
     console.log('[Seed] Chat seed completed!');

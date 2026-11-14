@@ -190,22 +190,31 @@ export async function sendMessage(
 // Media Upload Service
 export async function uploadMedia(userId: string, file: Express.Multer.File) {
   try {
-    // Generate unique key and URL
-    const key = `media/${uuid()}-${file.originalname}`;
-    const url = `http://localhost:3003/uploads/${key}`;
+    const fs = await import('fs');
+    const path = await import('path');
+    const uploadsDir = path.join(process.cwd(), 'uploads');
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
 
-    // In a production environment, you would:
-    // 1. Upload file to S3, CloudFront, or other storage service
-    // 2. Store the file info in database for tracking
-    // 3. Return the proper CDN URL
+    const safeName = file.originalname ? file.originalname.replace(/[^a-zA-Z0-9.-]/g, '_') : 'file';
+    const filename = `${uuid()}-${safeName}`;
+    const filePath = path.join(uploadsDir, filename);
+
+    if (file.buffer) {
+      await fs.promises.writeFile(filePath, file.buffer);
+    }
+
+    const publicBaseUrl = process.env.PUBLIC_API_URL || 'http://localhost:4321';
+    const url = `${publicBaseUrl}/api/uploads/${filename}`;
 
     return {
       id: uuid(),
-      key,
+      key: `uploads/${filename}`,
       url,
-      originalName: file.originalname,
-      mimeType: file.mimetype,
-      size: file.size,
+      originalName: file.originalname || 'file',
+      mimeType: file.mimetype || 'application/octet-stream',
+      size: file.size || 0,
     };
   } catch (error: any) {
     throw new Error(`Upload failed: ${error.message}`);

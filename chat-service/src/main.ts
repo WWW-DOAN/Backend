@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+import path from 'path';
+import fs from 'fs';
 import express from 'express';
 import cors from 'cors';
 import { AppDataSource, ensureDatabase } from './db';
@@ -13,6 +15,12 @@ import cloudRouter from './cloud/cloud.router';
 
 const app = express();
 app.use(cors(), express.json());
+
+const uploadsDir = path.join(process.cwd(), 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+app.use('/uploads', express.static(uploadsDir));
 
 app.use('/conversations', chatRouter);
 // Keep old /chat prefix for backward compatibility

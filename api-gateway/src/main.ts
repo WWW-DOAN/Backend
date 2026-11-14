@@ -61,7 +61,7 @@ const authPublicLimiter = createLimiter(
 const messageWriteLimiter = createLimiter(
   'message-write',
   Number(process.env.RATE_LIMIT_MESSAGE_WRITE_WINDOW_MS) || 5 * 1000,
-  Number(process.env.RATE_LIMIT_MESSAGE_WRITE_MAX) || 3,
+  Number(process.env.RATE_LIMIT_MESSAGE_WRITE_MAX) || 15,
   'You are sending messages too quickly',
 );
 
@@ -282,6 +282,8 @@ app.post('/api/media/cloudinary-sign', authenticate, uploadLimiter, (req, res) =
 
 // Media upload routes (protected)
 app.post('/api/media/upload', authenticate, uploadLimiter, upload.single('file'), (req, res) => proxy(req, res, `${config.services.chat}/conversations/media/upload`, true));
+app.use('/api/uploads', (req, res) => proxy(req, res, `${config.services.chat}/uploads`));
+app.use('/uploads', (req, res) => proxy(req, res, `${config.services.chat}/uploads`));
 
 app.get('/health', (_, res) => res.json({ status: 'ok' }));
 app.get('/api/presence/online', authenticate, (req, res) =>
