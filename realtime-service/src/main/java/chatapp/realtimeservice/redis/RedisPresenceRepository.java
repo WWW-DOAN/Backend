@@ -38,9 +38,7 @@ public class RedisPresenceRepository implements PresenceRepository {
         redisTemplate.expire(sessionUserKey(sessionId), SESSION_TTL_SECONDS, TimeUnit.SECONDS);
         redisTemplate.expire(userSessionsKey(userId), SESSION_TTL_SECONDS, TimeUnit.SECONDS);
         Long becameOnline = redisTemplate.opsForSet().add(ONLINE_USERS_KEY, userId);
-        if (Long.valueOf(1L).equals(becameOnline)) {
-            redisTemplate.expire(ONLINE_USERS_KEY, SESSION_TTL_SECONDS, TimeUnit.SECONDS);
-        }
+        redisTemplate.persist(ONLINE_USERS_KEY);
         return Long.valueOf(1L).equals(becameOnline);
     }
 
@@ -75,7 +73,8 @@ public class RedisPresenceRepository implements PresenceRepository {
         if (userId == null || userId.isBlank()) return;
         redisTemplate.expire(sessionUserKey(sessionId), SESSION_TTL_SECONDS, TimeUnit.SECONDS);
         redisTemplate.expire(userSessionsKey(userId), SESSION_TTL_SECONDS, TimeUnit.SECONDS);
-        redisTemplate.expire(ONLINE_USERS_KEY, SESSION_TTL_SECONDS, TimeUnit.SECONDS);
+        redisTemplate.opsForSet().add(ONLINE_USERS_KEY, userId);
+        redisTemplate.persist(ONLINE_USERS_KEY);
     }
 
     @Override

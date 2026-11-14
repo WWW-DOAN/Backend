@@ -55,7 +55,7 @@ export async function setUserOnline(userId: string): Promise<void> {
   if (!isRedisConnected()) return;
   try {
     await redisClient!.sAdd(PRESENCE_SET_KEY, userId);
-    await redisClient!.expire(PRESENCE_SET_KEY, 120);
+    await redisClient!.persist(PRESENCE_SET_KEY);
   } catch {}
 }
 
