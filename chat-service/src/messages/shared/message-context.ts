@@ -42,6 +42,7 @@ export function normalizeAttachment(raw: any): any {
     thumbnailUrl: raw.thumbnailUrl || raw.thumbnail_key || null,
     publicId: raw.publicId || raw.key || null,
     resourceType: raw.resourceType || null,
+    duration: raw.duration || null,
   };
 }
 

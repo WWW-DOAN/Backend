@@ -168,31 +168,31 @@ async function seed() {
       // Pin first message
       if (firstMsgId) {
         const pinRepo = AppDataSource.getRepository(MessagePin);
-        await pinRepo.save(pinRepo.create({
-          id: randomUUID(),
-          conversationId: groupConvId,
-          messageId: firstMsgId,
-          pinnedBy: u1.id,
-        }));
+        const pin = new MessagePin();
+        pin.id = randomUUID();
+        pin.conversationId = groupConvId;
+        pin.messageId = firstMsgId;
+        pin.pinnedBy = u1.id;
+        await pinRepo.save(pin);
       }
 
       // Create a sample poll
       const pollRepo = AppDataSource.getRepository(ConversationPoll);
-      await pollRepo.save(pollRepo.create({
-        id: randomUUID(),
-        conversationId: groupConvId,
-        createdBy: u1.id,
-        question: 'Thời gian họp báo cáo tiến độ đồ án Zalo Clone?',
-        options: [
-          { id: 'opt-1', text: 'Sáng thứ 2 (08:30)', votesCount: 2 },
-          { id: 'opt-2', text: 'Chiều thứ 4 (14:00)', votesCount: 3 },
-          { id: 'opt-3', text: 'Tối thứ 6 (19:30)', votesCount: 1 },
-        ],
-        allowMultiple: false,
-        allowAddOption: true,
-        isAnonymous: false,
-        status: 'OPEN',
-      }));
+      const poll = new ConversationPoll();
+      poll.id = randomUUID();
+      poll.conversationId = groupConvId;
+      poll.createdBy = u1.id;
+      poll.question = 'Thời gian họp báo cáo tiến độ đồ án Zalo Clone?';
+      poll.options = [
+        { id: 'opt-1', label: 'Sáng thứ 2 (08:30)', votes: 2, createdAt: now },
+        { id: 'opt-2', label: 'Chiều thứ 4 (14:00)', votes: 3, createdAt: now },
+        { id: 'opt-3', label: 'Tối thứ 6 (19:30)', votes: 1, createdAt: now },
+      ];
+      poll.allowMultiple = false;
+      poll.allowAddOption = true;
+      poll.isAnonymous = false;
+      poll.status = 'OPEN';
+      await pollRepo.save(poll);
 
       console.log('[Seed] GROUP conversation: IUH - Nhóm Chat (5 members, with pin and poll)');
     } else {
