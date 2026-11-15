@@ -14,7 +14,7 @@
     <artifactId>ai-chatbot-service</artifactId>
     <version>1.0.0</version>
     <name>ai-chatbot-service</name>
-    <description>Spring AI Powered Chatbot Microservice for PingMe</description>
+    <description>Spring AI Powered Chatbot Microservice for ZAi</description>
 
     <properties>
         <java.version>21</java.version>

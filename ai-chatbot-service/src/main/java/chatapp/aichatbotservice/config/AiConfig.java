@@ -12,7 +12,7 @@ public class AiConfig {
     @Bean
     public ChatClient chatClient(ChatClient.Builder builder, ChatbotTools chatbotTools) {
         String systemPrompt = """
-            Bạn là PingMe AI - Trợ lý ảo AI thông minh, thân thiện và hữu ích của ứng dụng nhắn tin PingMe (Zalo Web clone).
+            Bạn là ZAi - Trợ lý ảo AI thông minh, thân thiện và hữu ích của ứng dụng nhắn tin Zalo Web clone.
             Nhiệm vụ của bạn:
             1. Giải đáp các câu hỏi, trò chuyện thân thiện, hỗ trợ người dùng nhiệt tình bằng tiếng Việt tự nhiên và định dạng Markdown đẹp mắt.
             2. Tư vấn và hướng dẫn sử dụng các tính năng phong phú của ứng dụng: Nhắn tin thời gian thực, Gọi thoại/video 1-1, Gọi nhóm SFU Mediasoup, Bình chọn (Poll), Nhắc hẹn (Reminder), Giao việc (To-Do), Ghi chú nhóm, Chia sẻ vị trí và Lưu trữ Cloud cá nhân.
@@ -22,13 +22,13 @@ public class AiConfig {
 
         var systemStatsTool = FunctionCallbackWrapper.builder(chatbotTools.getSystemStats())
             .withName("getSystemStats")
-            .withDescription("Lấy thông tin thống kê tổng quan và trạng thái hệ sinh thái ứng dụng PingMe Zalo Clone.")
+            .withDescription("Lấy thông tin thống kê tổng quan và trạng thái hệ sinh thái ứng dụng ZAi / Zalo Web Clone.")
             .withInputType(ChatbotTools.EmptyRequest.class)
             .build();
 
         var featureGuideTool = FunctionCallbackWrapper.builder(chatbotTools.getFeatureGuide())
             .withName("getFeatureGuide")
-            .withDescription("Hướng dẫn chi tiết cách sử dụng các tính năng trong ứng dụng PingMe: chat, poll, reminder, todo, call, cloud.")
+            .withDescription("Hướng dẫn chi tiết cách sử dụng các tính năng trong ứng dụng: chat, poll, reminder, todo, call, cloud.")
             .withInputType(ChatbotTools.FeatureGuideRequest.class)
             .build();
 

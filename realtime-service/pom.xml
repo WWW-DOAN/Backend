@@ -14,7 +14,7 @@
     <artifactId>realtime-service</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>realtime-service</name>
-    <description>realtime-service for PingMe project</description>
+    <description>realtime-service for Zalo project</description>
 
     <properties>
         <java.version>21</java.version>

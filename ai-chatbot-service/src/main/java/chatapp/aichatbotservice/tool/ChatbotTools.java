@@ -22,7 +22,7 @@ public class ChatbotTools {
 
     public Function<EmptyRequest, ToolResponse> getSystemStats() {
         return request -> new ToolResponse(
-            "PingMe Zalo Clone đang hoạt động ổn định: Hệ thống gồm các microservices Auth, Chat, Realtime Socket, SFU Mediasoup Call Server, AI Assistant và Nginx Gateway. Đầy đủ tính năng chat 1-1, chat nhóm, gọi video SFU và Personal Cloud."
+            "Hệ thống Zalo Web / ZAi đang hoạt động ổn định: Hệ thống gồm các microservices Auth, Chat, Realtime Socket, SFU Mediasoup Call Server, Trợ lý ZAi và Nginx Gateway. Đầy đủ tính năng chat 1-1, chat nhóm, gọi video SFU và Personal Cloud."
         );
     }
 
@@ -41,7 +41,7 @@ public class ChatbotTools {
                 navigateToTab().apply(new NavigateRequest("cloud"));
                 return new ToolResponse("Cloud của tôi là không gian lưu trữ cá nhân an toàn. Bạn có thể tải file, hình ảnh, tạo thư mục và chia sẻ dữ liệu dễ dàng.");
             }
-            return new ToolResponse("PingMe hỗ trợ đầy đủ các tính năng: Nhắn tin thời gian thực, Gọi nhóm SFU, Thả cảm xúc, Ghim tin nhắn, Bình chọn, Nhắc hẹn, Giao việc và Cloud Drive cá nhân.");
+            return new ToolResponse("ZAi hỗ trợ đầy đủ các tính năng: Nhắn tin thời gian thực, Gọi nhóm SFU, Thả cảm xúc, Ghim tin nhắn, Bình chọn, Nhắc hẹn, Giao việc và Cloud Drive cá nhân.");
         };
     }
 
