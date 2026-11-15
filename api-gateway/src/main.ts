@@ -87,7 +87,13 @@ app.use('/api', apiLimiter);
 
 // Auth routes (public)
 app.post('/api/auth/register', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/register`));
+app.post('/api/auth/register/send-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/register/send-otp`));
+app.post('/api/auth/register/verify-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/register/verify-otp`));
 app.post('/api/auth/login', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/login`));
+app.post('/api/auth/login/send-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/login/send-otp`));
+app.post('/api/auth/login/verify-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/login/verify-otp`));
+app.post('/api/auth/forgot-password/send-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/forgot-password/send-otp`));
+app.post('/api/auth/forgot-password/reset', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/forgot-password/reset`));
 app.post('/api/auth/refresh', (req, res) => proxy(req, res, `${config.services.auth}/auth/refresh`));
 app.post('/api/auth/logout', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/auth/logout`));
 app.post('/api/auth/change-password', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/auth/change-password`));

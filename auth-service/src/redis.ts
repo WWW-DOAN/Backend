@@ -83,3 +83,40 @@ export async function getOnlineUserIds(): Promise<string[]> {
     return [];
   }
 }
+
+export async function cacheGet<T = any>(key: string): Promise<T | null> {
+  if (!isRedisConnected()) return null;
+  try {
+    const data = await redisClient!.get(key);
+    return data ? JSON.parse(data) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function cacheSet(key: string, value: any, ttlSeconds: number = 300): Promise<void> {
+  if (!isRedisConnected()) return;
+  try {
+    await redisClient!.setEx(key, ttlSeconds, JSON.stringify(value));
+  } catch (error) {
+    console.error('Redis cacheSet error:', error);
+  }
+}
+
+export async function cacheDelete(key: string): Promise<void> {
+  if (!isRedisConnected()) return;
+  try {
+    await redisClient!.del(key);
+  } catch (error) {
+    console.error('Redis cacheDelete error:', error);
+  }
+}
+
+export async function cacheTtl(key: string): Promise<number> {
+  if (!isRedisConnected()) return -1;
+  try {
+    return await redisClient!.ttl(key);
+  } catch {
+    return -1;
+  }
+}
