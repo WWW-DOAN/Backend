@@ -175,7 +175,7 @@ export class GroupCallParticipant {
   @PrimaryColumn('varchar', { length: 36 }) id!: string;
   @Column('varchar', { length: 36, name: 'session_id' }) sessionId!: string;
   @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
-  @Column('varchar', { length: 64, name: 'sfu_peer_id' }) sfuPeerId!: string;
+  @Column('varchar', { length: 128, name: 'sfu_peer_id' }) sfuPeerId!: string;
   @Column('datetime', { name: 'joined_at' }) joinedAt!: Date;
   @Column('datetime', { name: 'left_at', nullable: true }) leftAt?: Date;
   @Column('boolean', { name: 'is_audio_enabled', default: true }) isAudioEnabled!: boolean;

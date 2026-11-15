@@ -1699,7 +1699,23 @@ export async function createGroupCallSession(
     .getOne();
 
   if (activeSession) {
-    throw new Error('There is already an active group call in this conversation');
+    const activeParticipants = await groupParticipantRepo()
+      .createQueryBuilder('gp')
+      .where('gp.session_id = :sessionId', { sessionId: activeSession.id })
+      .andWhere('gp.left_at IS NULL')
+      .getMany();
+
+    const isStale =
+      Date.now() - new Date(activeSession.startedAt).getTime() > 2 * 60 * 60 * 1000 ||
+      activeParticipants.length === 0;
+
+    if (isStale) {
+      activeSession.status = 'ENDED';
+      activeSession.endedAt = new Date();
+      await groupSessionRepo().save(activeSession);
+    } else {
+      return await joinGroupCallSession(userId, conversationId, activeSession.id);
+    }
   }
 
   const sessionId = uuid();
@@ -1756,7 +1772,13 @@ export async function joinGroupCallSession(
   if (session.status !== 'ACTIVE') throw new Error('Group call is not active');
 
   const existing = await groupParticipantRepo().findOneBy({ sessionId, userId });
-  if (existing) return { session, participant: existing };
+  if (existing) {
+    if (existing.leftAt) {
+      existing.leftAt = null as any;
+      await groupParticipantRepo().save(existing);
+    }
+    return { session, participant: existing };
+  }
 
   const participant = groupParticipantRepo().create({
     id: uuid(),
@@ -1786,13 +1808,16 @@ export async function leaveGroupCallSession(
     await groupParticipantRepo().save(participant);
   }
 
-  if (session.hostId === userId) {
-    const remaining = await groupParticipantRepo().findBy({ sessionId, leftAt: null as any });
-    if (remaining.length === 0) {
-      session.status = 'ENDED';
-      session.endedAt = new Date();
-      await groupSessionRepo().save(session);
-    }
+  const remaining = await groupParticipantRepo()
+    .createQueryBuilder('gp')
+    .where('gp.session_id = :sessionId', { sessionId })
+    .andWhere('gp.left_at IS NULL')
+    .getMany();
+
+  if (remaining.length === 0) {
+    session.status = 'ENDED';
+    session.endedAt = new Date();
+    await groupSessionRepo().save(session);
   }
 
   return { message: 'Left group call' };
