@@ -1557,7 +1557,7 @@ export async function deletePoll(
     throw new Error('You do not have permission to delete this poll');
   }
 
-  await pollVoteRepo().delete({ pollId });
+  await voteRepo().delete({ pollId });
   await pollRepo().delete({ id: pollId });
 
   return { success: true, message: 'Poll deleted successfully' };
@@ -2108,5 +2108,82 @@ export async function joinGroupByInviteCode(userId: string, inviteCode: string) 
   if (!conversationId) {
     throw new Error('Mã mời không hợp lệ hoặc đã hết hạn');
   }
-  return await addMembers(userId, conversationId, [userId]);
+
+  const conversation = await conversationRepo().findOneBy({ id: conversationId });
+  if (!conversation || conversation.type === 'DIRECT') {
+    throw new Error('Cuộc hội thoại không tồn tại hoặc không phải nhóm');
+  }
+
+  // Nếu người dùng đã là thành viên thì trả về luôn conversationId
+  const existingMember = await memberRepo().findOneBy({ conversationId, userId });
+  if (existingMember) {
+    return {
+      conversationId,
+      message: 'Bạn đã là thành viên của nhóm này',
+      alreadyMember: true,
+    };
+  }
+
+  const settings = await settingsRepo().findOneBy({ conversationId });
+  const maxMembers = settings?.policies?.maxMembers || 100;
+  const existingMembers = await memberRepo().findBy({ conversationId });
+  if (existingMembers.length >= maxMembers) {
+    throw new Error(`Nhóm đã đạt số lượng tối đa (${maxMembers} thành viên)`);
+  }
+
+  // Thêm thành viên mới
+  await memberRepo().save(
+    memberRepo().create({
+      conversationId,
+      userId,
+      role: 'MEMBER',
+      joinedAt: new Date(),
+    })
+  );
+
+  // Khởi tạo bản ghi tóm tắt hội thoại cho thành viên mới
+  await summaryRepo().upsert(
+    {
+      userId,
+      conversationId,
+      conversationType: conversation.type,
+      conversationTitle: conversation.title || undefined,
+      conversationAvatar: conversation.avatarUrl || undefined,
+    },
+    ['userId', 'conversationId']
+  );
+
+  // Invalidate conversation list cache
+  const allMemberIds = [...existingMembers.map((m) => m.userId), userId];
+  invalidateConversationListCache(allMemberIds);
+
+  const displayNames = await resolveDisplayNames([userId]);
+  const userName = displayNames.get(userId) || 'Thành viên mới';
+
+  if (conversation) {
+    notifyNewConversation({
+      conversationId,
+      type: conversation.type,
+      createdBy: userId,
+      memberIds: [userId],
+      title: conversation.title,
+    }).catch((err: any) =>
+      console.error('[joinGroupByInviteCode] notifyNewConversation error:', err)
+    );
+  }
+
+  persistAndNotifySystemEvent(
+    conversationId,
+    userId,
+    'MEMBER_ADDED',
+    {
+      added_by_name: userName,
+      added_members: [{ full_name: userName }],
+    }
+  );
+
+  return {
+    conversationId,
+    message: 'Tham gia nhóm thành công',
+  };
 }
