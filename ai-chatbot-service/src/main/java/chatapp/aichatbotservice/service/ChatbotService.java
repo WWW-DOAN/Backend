@@ -34,7 +34,8 @@ public class ChatbotService {
     private final ChatbotMessageRepository messageRepo;
     private final ChatClient chatClient;
     private final ChatbotTools chatbotTools;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final ObjectMapper objectMapper = new ObjectMapper()
+            .configure(com.fasterxml.jackson.core.json.JsonReadFeature.ALLOW_UNESCAPED_CONTROL_CHARS.mappedFeature(), true);
 
     public List<ChatbotConversation> listConversations(String userId) {
         return conversationRepo.findByUserIdOrderByUpdatedAtDesc(userId);
