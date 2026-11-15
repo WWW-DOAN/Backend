@@ -136,4 +136,40 @@ public class ChatbotController {
                     .body(ApiResponse.error("Lỗi xử lý trợ lý nhóm: " + e.getMessage()));
         }
     }
+
+    @PostMapping("/vision-qa")
+    public ResponseEntity<ApiResponse<chatapp.aichatbotservice.dto.VisionQaResponse>> processVisionQa(
+            @RequestBody chatapp.aichatbotservice.dto.VisionQaRequest req) {
+        try {
+            var response = chatbotService.processVisionQa(req);
+            return ResponseEntity.ok(ApiResponse.ok(response));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Lỗi xử lý hình ảnh: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/smart-replies")
+    public ResponseEntity<ApiResponse<chatapp.aichatbotservice.dto.SmartRepliesResponse>> generateSmartReplies(
+            @RequestBody chatapp.aichatbotservice.dto.SmartRepliesRequest req) {
+        try {
+            var response = chatbotService.generateSmartReplies(req);
+            return ResponseEntity.ok(ApiResponse.ok(response));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Lỗi sinh gợi ý trả lời: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/translate")
+    public ResponseEntity<ApiResponse<chatapp.aichatbotservice.dto.TranslateResponse>> translateMessage(
+            @RequestBody chatapp.aichatbotservice.dto.TranslateRequest req) {
+        try {
+            var response = chatbotService.translateMessage(req);
+            return ResponseEntity.ok(ApiResponse.ok(response));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Lỗi dịch tin nhắn: " + e.getMessage()));
+        }
+    }
 }

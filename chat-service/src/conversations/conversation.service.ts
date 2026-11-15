@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { v4 as uuid } from 'uuid';
 import {
   AppDataSource,
@@ -2212,3 +2213,82 @@ export async function joinGroupByInviteCode(userId: string, inviteCode: string) 
     message: 'Tham gia nhóm thành công',
   };
 }
+
+export interface LinkPreviewData {
+  title?: string;
+  description?: string;
+  image?: string;
+  siteName?: string;
+  url: string;
+}
+
+export async function getLinkPreview(rawUrl: string): Promise<LinkPreviewData> {
+  let targetUrl = rawUrl.trim();
+  if (!targetUrl.startsWith('http://') && !targetUrl.startsWith('https://')) {
+    targetUrl = 'https://' + targetUrl;
+  }
+
+  const parsedUrl = new URL(targetUrl);
+  const hostname = parsedUrl.hostname.replace(/^www\./, '');
+
+  try {
+    const res = await axios.get(targetUrl, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'vi,en-US;q=0.9,en;q=0.8'
+      },
+      timeout: 3500,
+      maxContentLength: 512 * 1024,
+      responseType: 'text'
+    });
+
+    const html = typeof res.data === 'string' ? res.data : '';
+
+    const decodeEntities = (s: string) => {
+      return s
+        .replace(/&amp;/g, '&')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .trim();
+    };
+
+    const getMeta = (prop: string) => {
+      const match = html.match(new RegExp(`<meta\\s+(?:property|name)=["'](?:og:|twitter:)?${prop}["']\\s+content=["'](.*?)["']`, 'i'))
+        || html.match(new RegExp(`<meta\\s+content=["'](.*?)["']\\s+(?:property|name)=["'](?:og:|twitter:)?${prop}["']`, 'i'));
+      return match ? decodeEntities(match[1]) : undefined;
+    };
+
+    let title = getMeta('title');
+    if (!title) {
+      const titleMatch = html.match(/<title[^>]*>(.*?)<\/title>/i);
+      if (titleMatch) title = decodeEntities(titleMatch[1]);
+    }
+
+    let description = getMeta('description');
+    let image = getMeta('image');
+    if (image && !image.startsWith('http://') && !image.startsWith('https://')) {
+      try {
+        image = new URL(image, targetUrl).href;
+      } catch {}
+    }
+
+    let siteName = getMeta('site_name') || hostname;
+
+    return {
+      title,
+      description,
+      image,
+      siteName,
+      url: targetUrl
+    };
+  } catch (err: any) {
+    return {
+      siteName: hostname,
+      url: targetUrl
+    };
+  }
+}
+

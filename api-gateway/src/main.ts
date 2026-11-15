@@ -109,6 +109,7 @@ app.get('/api/users/:id', authenticate, (req, res) => proxy(req, res, `${config.
 // 1.1 Lấy danh sách conversations
 app.get('/api/conversations', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations`, true));
 app.get('/api/conversations/ice-servers', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/ice-servers`, true));
+app.get('/api/conversations/link-preview', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/link-preview`, true));
 
 // 1.2 Lấy conversation theo ID
 app.get('/api/conversations/:conversationId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}`, true));
@@ -273,6 +274,9 @@ app.delete('/api/chatbot/conversations/:conversationId', authenticate, chatbotLi
 app.get('/api/chatbot/conversations/:conversationId/messages', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations/${req.params.conversationId}/messages`, true));
 app.post('/api/chatbot/conversations/:conversationId/messages', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations/${req.params.conversationId}/messages`, true));
 app.post('/api/chatbot/group-assistant', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/group-assistant`, true));
+app.post('/api/chatbot/vision-qa', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/vision-qa`, true));
+app.post('/api/chatbot/smart-replies', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/smart-replies`, true));
+app.post('/api/chatbot/translate', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/translate`, true));
 
 // Personal Cloud routes (protected)
 app.get('/api/cloud/folders', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/cloud/folders`, true));

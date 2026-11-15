@@ -40,6 +40,23 @@ router.get('/ice-servers',
   }
 );
 
+router.get('/link-preview',
+  authenticate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const targetUrl = req.query.url as string;
+      if (!targetUrl || typeof targetUrl !== 'string') {
+        return res.status(400).json({ success: false, message: 'URL is required' });
+      }
+
+      const preview = await conversationService.getLinkPreview(targetUrl);
+      res.json({ success: true, data: preview });
+    } catch (e: any) {
+      res.status(500).json({ success: false, message: e.message });
+    }
+  }
+);
+
 router.get('/:conversationId',
   authenticate,
   [

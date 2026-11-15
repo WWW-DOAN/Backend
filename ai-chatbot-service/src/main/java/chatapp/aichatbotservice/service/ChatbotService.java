@@ -1,20 +1,28 @@
 package chatapp.aichatbotservice.service;
 
-import chatapp.aichatbotservice.dto.SendMessageResponse;
+import chatapp.aichatbotservice.dto.*;
 import chatapp.aichatbotservice.entity.ChatbotConversation;
 import chatapp.aichatbotservice.entity.ChatbotMessage;
 import chatapp.aichatbotservice.repository.ChatbotConversationRepository;
 import chatapp.aichatbotservice.repository.ChatbotMessageRepository;
 import chatapp.aichatbotservice.tool.ChatbotTools;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.model.Media;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.MimeType;
+import org.springframework.util.MimeTypeUtils;
 
+import java.net.URI;
+import java.net.URL;
 import java.util.*;
 
 @Slf4j
@@ -26,6 +34,7 @@ public class ChatbotService {
     private final ChatbotMessageRepository messageRepo;
     private final ChatClient chatClient;
     private final ChatbotTools chatbotTools;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public List<ChatbotConversation> listConversations(String userId) {
         return conversationRepo.findByUserIdOrderByUpdatedAtDesc(userId);
@@ -81,36 +90,32 @@ public class ChatbotService {
             ChatbotMessage m = history.get(i);
             if ("user".equalsIgnoreCase(m.getRole())) {
                 springAiMessages.add(new UserMessage(m.getContent()));
-            } else if ("assistant".equalsIgnoreCase(m.getRole())) {
+            } else {
                 springAiMessages.add(new AssistantMessage(m.getContent()));
             }
         }
+        springAiMessages.add(new UserMessage(content));
 
-        // 3. Gọi Spring AI ChatClient với Function Calling tự động
+        // 3. Gọi Spring AI ChatClient
         String assistantReply;
-        String actionMetadata = null;
         try {
-            var promptSpec = chatClient.prompt();
-            if (!springAiMessages.isEmpty()) {
-                promptSpec = promptSpec.messages(springAiMessages);
-            }
-
-            assistantReply = promptSpec
-                    .user(content)
+            assistantReply = chatClient.prompt()
+                    .messages(springAiMessages)
                     .call()
                     .content();
 
-            actionMetadata = chatbotTools.popLastActionMetadata();
-
             if (assistantReply == null || assistantReply.isBlank()) {
-                assistantReply = "Tôi đã xử lý yêu cầu của bạn.";
+                assistantReply = "ZAi đã nhận được tin nhắn nhưng chưa thể phản hồi lúc này. Bạn vui lòng thử lại nhé!";
             }
         } catch (Exception ex) {
-            log.error("[Spring AI] Error invoking LLM model: {}", ex.getMessage(), ex);
-            assistantReply = "Xin lỗi, hiện tại tôi đang gặp chút gián đoạn kết nối với mô hình AI. Bạn vui lòng thử lại sau giây lát nhé!";
+            log.error("[Spring AI Chatbot] Error communicating with LLM: {}", ex.getMessage(), ex);
+            assistantReply = "Xin lỗi bạn, ZAi đang gặp chút sự cố kết nối AI. Vui lòng kiểm tra lại cấu hình hoặc thử lại sau.";
         }
 
-        // 4. Lưu tin nhắn phản hồi của Assistant
+        // Kiểm tra xem công cụ có lưu metadata hành động tương tác nào không (ví dụ switch_tab)
+        String actionMetadata = chatbotTools.popLastActionMetadata();
+
+        // 4. Lưu tin nhắn phản hồi của Bot
         ChatbotMessage assistantMsg = ChatbotMessage.builder()
                 .id(UUID.randomUUID().toString())
                 .conversationId(conversationId)
@@ -134,8 +139,7 @@ public class ChatbotService {
                 .build();
     }
 
-    public chatapp.aichatbotservice.dto.GroupAssistantResponse processGroupAssistant(
-            chatapp.aichatbotservice.dto.GroupAssistantRequest request) {
+    public GroupAssistantResponse processGroupAssistant(GroupAssistantRequest request) {
         String rawPrompt = request.prompt() == null ? "" : request.prompt().trim();
         String senderName = (request.senderName() != null && !request.senderName().isBlank())
                 ? request.senderName()
@@ -144,8 +148,70 @@ public class ChatbotService {
         // Xóa @ZAi / @Zai / @zai nếu còn sót lại trong prompt
         rawPrompt = rawPrompt.replaceAll("(?i)@zai", "").trim();
 
+        if (rawPrompt.isBlank()) {
+            return new GroupAssistantResponse(
+                    true,
+                    """
+                    Chào bạn! Mình là **ZAi** – Trợ lý AI của nhóm. Mình có thể giúp gì cho các bạn hôm nay?
+                    
+                    👉 Bạn có thể gọi mình bất kỳ lúc nào:
+                    * **📋 Tóm tắt đoạn chat:** `@ZAi tóm tắt đoạn chat gần đây`
+                    * **📊 Tạo bình chọn:** `@ZAi tạo poll trưa nay ăn gì: Phở bò, Cơm tấm, Bún chả`
+                    * **📌 Tổng hợp công việc:** `@ZAi tóm tắt công việc và quyết định`
+                    * **💡 Hỏi đáp & Tra cứu:** `@ZAi <câu hỏi của bạn>`
+                    * **🛠️ Hỗ trợ nhóm:** Nhắc hẹn, tạo bình chọn, giải thích kỹ thuật hoặc tư vấn ý tưởng.
+                    """,
+                    "GUIDE",
+                    null
+            );
+        }
+
+        // Tự động nhận diện ý định tạo Poll
+        String lowerPrompt = rawPrompt.toLowerCase();
+        if (lowerPrompt.contains("tạo poll") || lowerPrompt.contains("tạo bình chọn") || lowerPrompt.contains("lập poll")) {
+            String pollGenPrompt = """
+                Người dùng yêu cầu trong nhóm chat: "%s"
+                Hãy phân tích câu trên và trích xuất:
+                1. Câu hỏi bình chọn (question)
+                2. Danh sách các lựa chọn (options - ít nhất 2 phương án). Nếu người dùng chưa nêu đủ lựa chọn, hãy tự suy luận 2-4 phương án hợp lý nhất.
+                
+                Yêu cầu: Trả về DUY NHẤT một JSON hợp lệ dạng:
+                {"question": "...", "options": ["...", "..."]}
+                Không thêm bất kỳ markdown hay văn bản nào khác.
+                """.formatted(rawPrompt);
+
+            try {
+                String jsonRaw = chatClient.prompt().user(pollGenPrompt).call().content();
+                if (jsonRaw != null) {
+                    String clean = jsonRaw.replaceAll("(?s)^```[a-zA-Z]*\\s*", "").replaceAll("```$", "").trim();
+                    var map = objectMapper.readValue(clean, new TypeReference<Map<String, Object>>() {});
+                    String q = (String) map.get("question");
+                    List<String> opts = (List<String>) map.get("options");
+                    if (q != null && opts != null && opts.size() >= 2) {
+                        String payload = objectMapper.writeValueAsString(Map.of(
+                                "type", "CREATE_POLL",
+                                "question", q,
+                                "options", opts
+                        ));
+                        String botReply = String.format("""
+                            📊 **ZAi đã chuẩn bị cuộc bình chọn:**
+                            
+                            **Câu hỏi:** %s
+                            %s
+                            
+                            *(Bấm nút **🚀 Tạo bình chọn này** ngay bên dưới để đưa lên bảng tin nhóm)*
+                            """, q, String.join("\n", opts.stream().map(o -> "- " + o).toList()));
+
+                        return new GroupAssistantResponse(true, botReply, "POLL_PROPOSAL", payload);
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("[GroupAssistant Poll Action] Parse failed, falling back: {}", ex.getMessage());
+            }
+        }
+
         boolean isSummary = isSummaryRequest(rawPrompt);
-        String actionType = isSummary ? "SUMMARY" : (rawPrompt.isBlank() ? "GUIDE" : "ANSWER");
+        String actionType = isSummary ? "SUMMARY" : "ANSWER";
 
         StringBuilder contextBuilder = new StringBuilder();
         if (request.recentMessages() != null && !request.recentMessages().isEmpty()) {
@@ -164,22 +230,6 @@ public class ChatbotService {
 
         String systemInstruction;
         String userInstruction;
-
-        if (rawPrompt.isBlank()) {
-            return new chatapp.aichatbotservice.dto.GroupAssistantResponse(
-                    true,
-                    """
-                    Chào bạn! Mình là **ZAi** – Trợ lý AI của nhóm. Mình có thể giúp gì cho các bạn hôm nay?
-                    
-                    👉 Bạn có thể gọi mình bất kỳ lúc nào:
-                    * **📋 Tóm tắt đoạn chat:** `@ZAi tóm tắt đoạn chat gần đây`
-                    * **📌 Tổng hợp công việc:** `@ZAi tóm tắt công việc và quyết định`
-                    * **💡 Hỏi đáp & Tra cứu:** `@ZAi <câu hỏi của bạn>`
-                    * **🛠️ Hỗ trợ nhóm:** Nhắc hẹn, tạo bình chọn, giải thích kỹ thuật hoặc tư vấn ý tưởng.
-                    """,
-                    "GUIDE"
-            );
-        }
 
         if (isSummary) {
             systemInstruction = """
@@ -239,7 +289,149 @@ public class ChatbotService {
             reply = "Xin lỗi nhóm, ZAi đang gặp gián đoạn kết nối AI tạm thời. Các bạn vui lòng thử lại sau giây lát nhé!";
         }
 
-        return new chatapp.aichatbotservice.dto.GroupAssistantResponse(true, reply, actionType);
+        return new GroupAssistantResponse(true, reply, actionType, null);
+    }
+
+    public VisionQaResponse processVisionQa(VisionQaRequest request) {
+        if (request == null || ((request.imageUrl() == null || request.imageUrl().isBlank())
+                && (request.imageBase64() == null || request.imageBase64().isBlank()))) {
+            return new VisionQaResponse(false, "Vui lòng cung cấp hình ảnh hoặc URL hình ảnh cần phân tích.", "ERROR");
+        }
+
+        String rawPrompt = request.prompt() == null ? "" : request.prompt().trim();
+        boolean isOcr = rawPrompt.isBlank()
+                || rawPrompt.toLowerCase().contains("ocr")
+                || rawPrompt.toLowerCase().contains("trích xuất")
+                || rawPrompt.toLowerCase().contains("đọc chữ")
+                || rawPrompt.toLowerCase().contains("quét chữ");
+
+        String actionType = isOcr ? "OCR" : "QA";
+
+        String effectivePrompt = isOcr
+                ? """
+                  Bạn là trợ lý ZAi có khả năng đọc và hiểu thị giác (Multimodal Vision).
+                  Hãy trích xuất TOÀN BỘ văn bản chữ tiếng Việt và tiếng Anh có trong hình ảnh này một cách trung thực, rõ ràng và có cấu trúc.
+                  - Nếu là hóa đơn / phiếu thu: Hãy lập bảng chi tiết các món/khoản chi và số tiền tổng cộng.
+                  - Nếu là tài liệu / bài viết / code: Hãy định dạng Markdown chuẩn, giữ đúng thụt đầu dòng và ngắt dòng.
+                  - Nếu là bài tập / câu hỏi: Hãy trích xuất câu hỏi và gợi ý lời giải ngắn gọn.
+                  """
+                : """
+                  Bạn là trợ lý ZAi thông minh của ứng dụng Zalo Web.
+                  Dưới đây là một bức ảnh kèm yêu cầu của người dùng:
+                  "%s"
+                  Hãy quan sát bức ảnh kỹ lưỡng và giải đáp yêu cầu trên một cách chi tiết, chính xác, lịch sự bằng tiếng Việt và định dạng Markdown đẹp mắt.
+                  """.formatted(rawPrompt);
+
+        try {
+            Media media;
+            String rawMime = request.mimeType() != null && !request.mimeType().isBlank()
+                    ? request.mimeType()
+                    : "image/jpeg";
+            MimeType mimeType = MimeTypeUtils.parseMimeType(rawMime);
+
+            if (request.imageBase64() != null && !request.imageBase64().isBlank()) {
+                String base64 = request.imageBase64().trim();
+                if (base64.contains(",")) {
+                    base64 = base64.substring(base64.indexOf(",") + 1);
+                }
+                byte[] decoded = Base64.getDecoder().decode(base64);
+                media = new Media(mimeType, new ByteArrayResource(decoded));
+            } else {
+                String urlStr = request.imageUrl().trim();
+                URL url = URI.create(urlStr).toURL();
+                media = new Media(mimeType, url);
+            }
+
+            String reply = chatClient.prompt()
+                    .user(u -> u.text(effectivePrompt).media(media))
+                    .call()
+                    .content();
+
+            if (reply == null || reply.isBlank()) {
+                reply = "ZAi đã quét hình ảnh nhưng không phát hiện nội dung hoặc chưa phân tích được. Bạn vui lòng thử ảnh rõ nét hơn nhé!";
+            }
+
+            return new VisionQaResponse(true, reply, actionType);
+        } catch (Exception e) {
+            log.error("[VisionQA] Error analyzing image: {}", e.getMessage(), e);
+            return new VisionQaResponse(false, "Không thể phân tích ảnh lúc này: " + e.getMessage(), "ERROR");
+        }
+    }
+
+    public SmartRepliesResponse generateSmartReplies(SmartRepliesRequest request) {
+        if (request == null || request.recentMessages() == null || request.recentMessages().isEmpty()) {
+            return new SmartRepliesResponse(true, List.of("Dạ vâng", "Ok bạn", "Để mình xem lại"));
+        }
+
+        StringBuilder context = new StringBuilder();
+        for (var msg : request.recentMessages()) {
+            if (msg != null && msg.content() != null && !msg.content().isBlank()) {
+                String role = Boolean.TRUE.equals(msg.isOwn()) ? "Tôi" : (msg.senderName() != null ? msg.senderName() : "Đối phương");
+                context.append(role).append(": ").append(msg.content()).append("\n");
+            }
+        }
+
+        String prompt = """
+            Dựa vào đoạn hội thoại chat gần đây:
+            %s
+            
+            Hãy đóng vai người nhận tin ("Tôi") và gợi ý ĐÚNG 3 câu trả lời ngắn gọn, tự nhiên, thân thiện (dưới 10 từ mỗi câu) để người này có thể bấm trả lời ngay.
+            Yêu cầu bắt buộc: Trả về duy nhất một mảng JSON các chuỗi, ví dụ: ["Ok bạn nhé", "Để mình kiểm tra lại ngay", "Chiều nay mấy giờ?"]. Không viết thêm bất kỳ chữ nào ngoài JSON.
+            """.formatted(context.toString());
+
+        try {
+            String raw = chatClient.prompt().user(prompt).call().content();
+            if (raw != null) {
+                String clean = raw.trim();
+                if (clean.startsWith("```")) {
+                    clean = clean.replaceAll("(?s)^```[a-zA-Z]*\\s*", "").replaceAll("```$", "").trim();
+                }
+                List<String> list = objectMapper.readValue(clean, new TypeReference<List<String>>() {});
+                if (list != null && !list.isEmpty()) {
+                    return new SmartRepliesResponse(true, list.stream().limit(3).toList());
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[SmartReplies] Fallback due to parse/call error: {}", e.getMessage());
+        }
+
+        return new SmartRepliesResponse(true, List.of("Đồng ý nhé", "Để mình xem lại", "Ok bạn!"));
+    }
+
+    public TranslateResponse translateMessage(TranslateRequest request) {
+        if (request == null || request.text() == null || request.text().isBlank()) {
+            return new TranslateResponse(false, "", "", "unknown", "unknown");
+        }
+
+        String text = request.text().trim();
+        String targetLang = (request.targetLanguage() != null && !request.targetLanguage().isBlank())
+                ? request.targetLanguage().trim().toLowerCase()
+                : "auto";
+
+        String targetDesc = switch (targetLang) {
+            case "en", "english" -> "tiếng Anh (English)";
+            case "vi", "vietnamese" -> "tiếng Việt";
+            default -> "tiếng Việt (nếu nguồn là tiếng nước ngoài) hoặc tiếng Anh (nếu nguồn là tiếng Việt)";
+        };
+
+        String prompt = """
+            Bạn là công cụ dịch thuật chuyên nghiệp, tự nhiên cho ứng dụng chat Zalo.
+            Hãy dịch đoạn tin nhắn sau sang %s:
+            \"%s\"
+            
+            Yêu cầu:
+            1. Giữ nguyên emoji, định dạng, cách xưng hô thân mật tự nhiên.
+            2. Chỉ trả về bản dịch cuối cùng, tuyệt đối không giải thích hay thêm dấu ngoặc kép.
+            """.formatted(targetDesc, text);
+
+        try {
+            String translated = chatClient.prompt().user(prompt).call().content();
+            String clean = translated != null ? translated.trim() : text;
+            return new TranslateResponse(true, text, clean, "auto", targetLang);
+        } catch (Exception e) {
+            log.error("[Translate] Error: {}", e.getMessage(), e);
+            return new TranslateResponse(false, text, text, "unknown", targetLang);
+        }
     }
 
     private boolean isSummaryRequest(String prompt) {
