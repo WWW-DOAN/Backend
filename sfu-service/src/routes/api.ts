@@ -43,7 +43,28 @@ export function setupApiRoutes(sfuManager: SfuManager, roomManager: RoomManager)
       consumerCount: room.consumers.size,
       transportCount: room.transports.size,
       creationTime: room.creationTime,
+      routerRtpCapabilities: room.router.rtpCapabilities,
+      producers: Array.from(room.producers.values()).map((p) => ({
+        id: p.id,
+        kind: p.kind,
+        peerId: p.appData?.peerId,
+        appData: p.appData,
+      })),
     });
+  });
+
+  router.get('/rooms/:roomId/producers', (req: Request, res: Response) => {
+    const room = sfuManager.getRoom(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+
+    const producers = Array.from(room.producers.values()).map((p) => ({
+      id: p.id,
+      kind: p.kind,
+      peerId: p.appData?.peerId,
+      appData: p.appData,
+    }));
+
+    res.json({ producers });
   });
 
   router.delete('/rooms/:roomId', async (req: Request, res: Response) => {

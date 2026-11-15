@@ -204,6 +204,7 @@ services:
       AUTH_SERVICE_URL: http://auth-service:3001
       # Kết nối tới realtime-service để push notification
       REALTIME_SERVICE_URL: http://realtime-service:8080
+      SFU_SERVICE_URL: http://sfu-service:4000
       INTERNAL_API_KEY: ktpm-internal-secret-key-2024
       # Cloudinary
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
@@ -306,6 +307,7 @@ services:
       CHAT_SERVICE_URL: http://chat-service:3003
       CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
       REALTIME_SERVICE_URL: http://realtime-service:8080
+      SFU_SERVICE_URL: http://sfu-service:4000
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ""
