@@ -331,6 +331,10 @@ export async function handleGroupAiMention(
     await messageRepo().save(botMessage);
 
     // 6. Publish event so consumer updates summaries, cache, and realtime socket
+    const convMembers = await memberRepo().find({ where: { conversationId } });
+    const allMemberIds = convMembers.map((m) => m.userId);
+    const receiverIds = allMemberIds.filter((id) => id !== SYSTEM_ZAI_BOT_ID);
+
     publishNewMessage({
       messageId: botMessage.id,
       conversationId,
@@ -340,8 +344,8 @@ export async function handleGroupAiMention(
       contentType: botMessage.contentType,
       createdAt: botMessage.createdAt.toISOString(),
       attachments: [],
-      receiverIds: [],
-      allMemberIds: [],
+      receiverIds,
+      allMemberIds,
       conversationType: conversation.type,
       conversationTitle: conversation.title,
       conversationAvatar: conversation.avatarUrl,
