@@ -156,6 +156,11 @@ app.post('/api/conversations/:conversationId/invites/:inviteId/reject', authenti
 // 3.5 Hủy lời mời
 app.post('/api/conversations/:conversationId/invites/:inviteId/cancel', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/invites/${req.params.inviteId}/cancel`, true));
 
+// 3.6 Link mời nhóm (Invite Link)
+app.get('/api/conversations/:conversationId/invite-link', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/invite-link`, true));
+app.post('/api/conversations/:conversationId/invite-link/reset', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/invite-link/reset`, true));
+app.post('/api/conversations/join-by-code/:inviteCode', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/join-by-code/${req.params.inviteCode}`, true));
+
 // 4. Quản lý Poll (Bình chọn)
 
 // 4.1 Tạo poll
