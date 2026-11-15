@@ -40,6 +40,9 @@ export const config = {
   authService: {
     url: process.env.AUTH_SERVICE_URL || 'http://localhost:3001',
   },
+  chatbotService: {
+    url: process.env.CHATBOT_SERVICE_URL || 'http://ai-chatbot-service:3005',
+  },
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
     apiKey: process.env.CLOUDINARY_API_KEY || '',

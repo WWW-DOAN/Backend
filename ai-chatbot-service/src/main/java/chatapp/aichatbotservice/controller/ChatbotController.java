@@ -124,4 +124,16 @@ public class ChatbotController {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.error(e.getMessage()));
         }
     }
+
+    @PostMapping("/group-assistant")
+    public ResponseEntity<ApiResponse<chatapp.aichatbotservice.dto.GroupAssistantResponse>> processGroupAssistant(
+            @RequestBody chatapp.aichatbotservice.dto.GroupAssistantRequest req) {
+        try {
+            var response = chatbotService.processGroupAssistant(req);
+            return ResponseEntity.ok(ApiResponse.ok(response));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.error("Lỗi xử lý trợ lý nhóm: " + e.getMessage()));
+        }
+    }
 }

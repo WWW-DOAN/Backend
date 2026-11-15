@@ -330,6 +330,32 @@ public class RealtimeController {
         }
     }
 
+    @PostMapping("/internal/typing/notify")
+    public ResponseEntity<ApiResponse<Void>> notifyTyping(
+            @RequestBody java.util.Map<String, Object> req,
+            @RequestHeader(value = "x-internal-api-key", required = false) String apiKey) {
+
+        if (isInternalApiKeyInvalid(apiKey)) {
+            logger.warn("Unauthorized internal typing notification attempt");
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(ApiResponse.error("Invalid internal API key"));
+        }
+
+        String conversationId = (String) req.get("conversation_id");
+        String userId = (String) req.get("user_id");
+        String displayName = (String) req.get("display_name");
+        Boolean typing = req.get("typing") instanceof Boolean ? (Boolean) req.get("typing") : true;
+
+        if (conversationId != null && userId != null) {
+            if (Boolean.TRUE.equals(typing)) {
+                messageBroadcastService.broadcastTyping(conversationId, userId, displayName != null ? displayName : "Thành viên");
+            } else {
+                messageBroadcastService.broadcastStopTyping(conversationId, userId, displayName != null ? displayName : "Thành viên");
+            }
+        }
+        return ResponseEntity.ok(ApiResponse.ok(null, "Typing broadcast successfully"));
+    }
+
     private boolean isInternalApiKeyInvalid(String apiKey) {
         if (internalApiKey == null || internalApiKey.isBlank()) {
             return false;

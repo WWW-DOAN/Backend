@@ -1,7 +1,10 @@
 import { v4 as uuid } from 'uuid';
+import axios from 'axios';
 import { AppDataSource, Conversation, ConversationMember, Message, User } from '../db';
 import { publishNewMessage } from '../rabbitmq';
 import { getRedisClient } from '../redis';
+import { config } from '../config';
+import { SYSTEM_ZAI_BOT_ID } from '../events/user-sync';
 
 const conversationRepo = () => AppDataSource.getRepository(Conversation);
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
@@ -85,7 +88,17 @@ export async function getConversationMessages(
     } else {
       (msg as any).attachments = [];
     }
-    (msg as any).sender = usersMap.get(msg.senderId) || null;
+    if (msg.senderId === SYSTEM_ZAI_BOT_ID) {
+      (msg as any).sender = {
+        id: SYSTEM_ZAI_BOT_ID,
+        displayName: 'ZAi',
+        username: 'zai',
+        avatarUrl: 'https://res.cloudinary.com/dokskn4kz/image/upload/v1794724426/zalo-chat/zai_bot_avatar.png',
+        isBot: true,
+      };
+    } else {
+      (msg as any).sender = usersMap.get(msg.senderId) || null;
+    }
   });
   
   return messages.reverse();
@@ -184,7 +197,164 @@ export async function sendMessage(
     replyToId: replyToId || null,
   });
 
+  // Check if message summons ZAi (@ZAi / @Zai / @zai)
+  if (/@zai\b/i.test(trimmedContent)) {
+    handleGroupAiMention(conversation, userId, message).catch((err) => {
+      console.error('[handleGroupAiMention] Uncaught error:', err);
+    });
+  }
+
   return message;
+}
+
+async function sendTypingIndicator(conversationId: string, typing: boolean): Promise<void> {
+  try {
+    if (!config.realtimeService.url) return;
+    await axios.post(
+      `${config.realtimeService.url}/api/v1/internal/typing/notify`,
+      {
+        conversation_id: conversationId,
+        user_id: SYSTEM_ZAI_BOT_ID,
+        display_name: 'ZAi',
+        typing,
+      },
+      {
+        headers: config.realtimeService.internalApiKey
+          ? { 'x-internal-api-key': config.realtimeService.internalApiKey }
+          : {},
+        timeout: 3000,
+      }
+    );
+  } catch (err: any) {
+    // Non-critical, ignore typing broadcast failures
+  }
+}
+
+export async function handleGroupAiMention(
+  conversation: Conversation,
+  senderUserId: string,
+  userMessage: Message
+): Promise<void> {
+  const conversationId = conversation.id;
+  console.log(`[ZAi Group] Triggered in conversation ${conversationId} by user ${senderUserId}`);
+
+  // 1. Send typing indicator "ZAi đang suy nghĩ..."
+  await sendTypingIndicator(conversationId, true);
+
+  try {
+    // 2. Resolve sender display name
+    const sender = await userRepo().findOneBy({ id: senderUserId });
+    const senderName = sender?.displayName || sender?.username || 'Thành viên';
+
+    // 3. Fetch recent 40 messages for context
+    const recentDbMessages = await messageRepo()
+      .createQueryBuilder('m')
+      .where('m.conversation_id = :conversationId', { conversationId })
+      .andWhere('m.is_deleted = :isDeleted', { isDeleted: false })
+      .orderBy('m.created_at', 'DESC')
+      .limit(40)
+      .getMany();
+
+    // Reverse to chronological order (oldest to newest)
+    recentDbMessages.reverse();
+
+    // Get unique sender IDs to attach display names
+    const senderIds = [...new Set(recentDbMessages.map((m) => m.senderId))];
+    const userNamesMap = new Map<string, string>();
+    if (senderIds.length > 0) {
+      const users = await userRepo()
+        .createQueryBuilder('u')
+        .where('u.id IN (:...ids)', { ids: senderIds })
+        .getMany();
+      users.forEach((u) => userNamesMap.set(u.id, u.displayName || u.username));
+    }
+
+    const contextMessages = recentDbMessages.map((m) => {
+      let content = m.content;
+      if (!content && m.attachments && m.attachments.length > 0) {
+        content = `[Tệp đính kèm / hình ảnh: ${m.attachments.map((a: any) => a.name || a.type).join(', ')}]`;
+      }
+      return {
+        senderName:
+          m.senderId === SYSTEM_ZAI_BOT_ID
+            ? 'ZAi'
+            : userNamesMap.get(m.senderId) || 'Thành viên',
+        content: content || '',
+        createdAt: m.createdAt
+          ? new Date(m.createdAt).toLocaleTimeString('vi-VN', {
+              hour: '2-digit',
+              minute: '2-digit',
+            })
+          : '',
+      };
+    });
+
+    // 4. Call ai-chatbot-service
+    const chatbotUrl = config.chatbotService?.url || 'http://ai-chatbot-service:3005';
+    const aiRes = await axios.post<{
+      success: boolean;
+      data: { reply: string; actionType: string };
+    }>(
+      `${chatbotUrl}/chatbot/group-assistant`,
+      {
+        conversationId,
+        senderId: senderUserId,
+        senderName,
+        prompt: userMessage.content,
+        recentMessages: contextMessages,
+      },
+      { timeout: 70000 }
+    );
+
+    const botReply =
+      aiRes.data?.data?.reply ||
+      'ZAi đã nhận được yêu cầu nhưng chưa tạo được câu trả lời.';
+    const actionType = aiRes.data?.data?.actionType || 'ANSWER';
+
+    // 5. Create and persist bot message
+    const botMessage = messageRepo().create({
+      id: uuid(),
+      conversationId,
+      senderId: SYSTEM_ZAI_BOT_ID,
+      contentType: 'TEXT',
+      content: botReply,
+      replyToId: userMessage.id, // Direct reply to user's question
+      type: 'bot',
+      messageType: 'BOT',
+      metadata: {
+        isBot: true,
+        botName: 'ZAi',
+        botType: 'ASSISTANT',
+        actionType,
+      },
+    });
+    await messageRepo().save(botMessage);
+
+    // 6. Publish event so consumer updates summaries, cache, and realtime socket
+    publishNewMessage({
+      messageId: botMessage.id,
+      conversationId,
+      senderId: SYSTEM_ZAI_BOT_ID,
+      senderName: 'ZAi',
+      content: botMessage.content,
+      contentType: botMessage.contentType,
+      createdAt: botMessage.createdAt.toISOString(),
+      attachments: [],
+      receiverIds: [],
+      allMemberIds: [],
+      conversationType: conversation.type,
+      conversationTitle: conversation.title,
+      conversationAvatar: conversation.avatarUrl,
+      replyToId: userMessage.id,
+    });
+
+    console.log(`[ZAi Group] Responded to message ${userMessage.id} in ${conversationId}`);
+  } catch (error: any) {
+    console.error('[ZAi Group] Error processing mention:', error.message);
+  } finally {
+    // 7. Stop typing indicator
+    await sendTypingIndicator(conversationId, false);
+  }
 }
 
 // Media Upload Service

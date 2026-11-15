@@ -16,11 +16,31 @@ interface AuthUser {
   phone?: string | null;
 }
 
+export const SYSTEM_ZAI_BOT_ID = '00000000-0000-0000-0000-000000000001';
+
+export async function ensureZaiBotUser(): Promise<void> {
+  try {
+    await userRepo().upsert({
+      id: SYSTEM_ZAI_BOT_ID,
+      username: 'zai',
+      displayName: 'ZAi',
+      email: 'zai@bot.local',
+      avatarUrl: 'https://res.cloudinary.com/dokskn4kz/image/upload/v1794724426/zalo-chat/zai_bot_avatar.png',
+      bio: 'Trợ lý ZAi thông minh',
+      isActive: true,
+    } as any, ['id']);
+    console.log('[UserSync] ZAi bot user ensured');
+  } catch (err) {
+    console.warn('[UserSync] Failed to ensure ZAi bot user:', err);
+  }
+}
+
 /**
  * Fetch all users from auth-service and upsert into local `users` table.
  * Called once on chat-service startup.
  */
 export async function syncAllUsers(): Promise<void> {
+  await ensureZaiBotUser();
   try {
     const res = await axios.get<{ success: boolean; data: AuthUser[] }>(
       `${config.authService.url}/users/all`,

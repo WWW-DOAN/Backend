@@ -272,6 +272,7 @@ app.get('/api/chatbot/conversations/:conversationId', authenticate, chatbotLimit
 app.delete('/api/chatbot/conversations/:conversationId', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations/${req.params.conversationId}`, true));
 app.get('/api/chatbot/conversations/:conversationId/messages', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations/${req.params.conversationId}/messages`, true));
 app.post('/api/chatbot/conversations/:conversationId/messages', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations/${req.params.conversationId}/messages`, true));
+app.post('/api/chatbot/group-assistant', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/group-assistant`, true));
 
 // Personal Cloud routes (protected)
 app.get('/api/cloud/folders', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/cloud/folders`, true));

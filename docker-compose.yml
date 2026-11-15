@@ -202,6 +202,7 @@ services:
       RABBITMQ_RECONNECT_INITIAL_DELAY_MS: ${RABBITMQ_RECONNECT_INITIAL_DELAY_MS:-1000}
       RABBITMQ_RECONNECT_MAX_DELAY_MS: ${RABBITMQ_RECONNECT_MAX_DELAY_MS:-30000}
       AUTH_SERVICE_URL: http://auth-service:3001
+      CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
       # Kết nối tới realtime-service để push notification
       REALTIME_SERVICE_URL: http://realtime-service:8080
       SFU_SERVICE_URL: http://sfu-service:4000
