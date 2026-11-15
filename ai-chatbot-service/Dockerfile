@@ -1,14 +1,12 @@
-FROM node:20-alpine
-
+FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
-COPY ai-chatbot-service/package*.json ./ai-chatbot-service/
-RUN cd ai-chatbot-service && npm install
+# Non-root user for security
+RUN addgroup -S spring && adduser -S spring -G spring
+USER spring:spring
 
-COPY ai-chatbot-service/ ./ai-chatbot-service/
-
-WORKDIR /app/ai-chatbot-service
+COPY ai-chatbot-service/target/ai-chatbot-service-*.jar app.jar
 
 EXPOSE 3005
 
-CMD ["npm", "run", "dev"]
+ENTRYPOINT ["java", "-jar", "app.jar"]

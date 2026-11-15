@@ -4,6 +4,9 @@ node_modules/
 # Build output
 dist/
 build/
+target/
+*.jar
+*.war
 
 # Environment variables
 .env

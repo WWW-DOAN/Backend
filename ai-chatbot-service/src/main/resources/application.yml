@@ -1,0 +1,37 @@
+server:
+  port: ${PORT:3005}
+
+spring:
+  application:
+    name: ai-chatbot-service
+
+  datasource:
+    url: jdbc:mariadb://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:ai_chatbot_service}?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8
+    username: ${DB_USER:root}
+    password: ${DB_PASS:sapassword}
+    driver-class-name: org.mariadb.jdbc.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+      naming:
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+    show-sql: false
+
+  ai:
+    openai:
+      base-url: ${AI_BASE_URL:https://api.shopaikey.com}
+      api-key: ${AI_API_KEY:sk-FjfAtEKQlD0yLwITjr2Sq7q8aKOZ2HHzGBCI4sFGVmbIjxDQ}
+      chat:
+        options:
+          model: ${AI_MODEL:gemini-3.5-flash}
+          temperature: 0.7
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+jwt:
+  secret: ${JWT_SECRET:ktpm-chatweb-jwt-secret-key-2024}
