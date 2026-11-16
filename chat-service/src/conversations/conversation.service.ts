@@ -1282,6 +1282,85 @@ export async function cancelInvite(
 
 // 4. Quản lý Poll (Bình chọn)
 
+function emitPollRealtimeEvent(
+  conversationId: string,
+  userId: string,
+  eventType: 'POLL_CREATED' | 'POLL_UPDATED',
+  pollId: string,
+  action: string
+) {
+  notifySystemEvent(
+    {
+      messageId: uuid(),
+      conversationId,
+      senderId: userId,
+      systemEventType: eventType,
+      metadata: { poll_id: pollId, action },
+    },
+    new Date().toISOString()
+  ).catch((err) => console.warn('[emitPollRealtimeEvent] error:', err));
+}
+
+async function enrichPolls(polls: ConversationPoll[], viewerUserId: string) {
+  if (polls.length === 0) return [];
+
+  const pollIds = polls.map((p) => p.id);
+  const votes = await voteRepo()
+    .createQueryBuilder('v')
+    .where('v.poll_id IN (:...ids)', { ids: pollIds })
+    .getMany();
+
+  const userIds = new Set<string>();
+  polls.forEach((p) => userIds.add(p.createdBy));
+  votes.forEach((v) => userIds.add(v.userId));
+  const usersInfo = await fetchUsersInfo(Array.from(userIds));
+
+  const voteMap = new Map<string, PollVote[]>();
+  votes.forEach((vote) => {
+    if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
+    voteMap.get(vote.pollId)!.push(vote);
+  });
+
+  return polls.map((poll) => {
+    const pollVotes = voteMap.get(poll.id) || [];
+    const creator = usersInfo.get(poll.createdBy);
+    const totalVoteSelections = poll.options.reduce((sum, o) => sum + (o.votes || 0), 0);
+
+    const votersByOption: Record<
+      string,
+      Array<{ userId: string; displayName: string; avatarUrl: string | null }>
+    > = {};
+
+    if (!poll.isAnonymous) {
+      poll.options.forEach((opt) => {
+        votersByOption[opt.id] = [];
+      });
+      pollVotes.forEach((v) => {
+        const info = usersInfo.get(v.userId);
+        const voterEntry = {
+          userId: v.userId,
+          displayName: info?.displayName || info?.username || 'Thành viên',
+          avatarUrl: info?.avatarUrl || null,
+        };
+        (v.optionIds || []).forEach((optId) => {
+          if (!votersByOption[optId]) votersByOption[optId] = [];
+          votersByOption[optId].push(voterEntry);
+        });
+      });
+    }
+
+    return {
+      ...poll,
+      createdByName: creator?.displayName || creator?.username || 'Thành viên',
+      createdByAvatar: creator?.avatarUrl || null,
+      totalVoters: pollVotes.length,
+      totalVotes: totalVoteSelections || pollVotes.length,
+      userVote: pollVotes.find((v) => v.userId === viewerUserId) || null,
+      votersByOption,
+    };
+  });
+}
+
 export async function createPoll(
   userId: string,
   conversationId: string,
@@ -1318,9 +1397,10 @@ export async function createPoll(
   }));
   
   let expiresAt: Date | undefined;
-  if (expires_in_hours) {
+  const hours = Number(expires_in_hours);
+  if (Number.isFinite(hours) && hours > 0) {
     expiresAt = new Date();
-    expiresAt.setHours(expiresAt.getHours() + expires_in_hours);
+    expiresAt.setTime(expiresAt.getTime() + hours * 3600 * 1000);
   }
   
   const poll = pollRepo().create({
@@ -1336,8 +1416,11 @@ export async function createPoll(
   });
   
   await pollRepo().save(poll);
-  
-  return poll;
+
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_CREATED', poll.id, 'create');
+
+  const [enriched] = await enrichPolls([poll], userId);
+  return enriched;
 }
 
 export async function listPolls(
@@ -1379,28 +1462,10 @@ export async function listPolls(
     };
   }
 
-  // Get vote counts for each poll
-  const pollIds = polls.map((p) => p.id);
-  const votes =
-    pollIds.length > 0
-      ? await voteRepo()
-          .createQueryBuilder('v')
-          .where('v.poll_id IN (:...ids)', { ids: pollIds })
-          .getMany()
-      : [];
-  
-  const voteMap = new Map<string, any[]>();
-  votes.forEach(vote => {
-    if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
-    voteMap.get(vote.pollId)!.push(vote);
-  });
-  
+  const enriched = await enrichPolls(polls, userId);
+
   return {
-    data: polls.map(poll => ({
-      ...poll,
-      totalVotes: voteMap.get(poll.id)?.length || 0,
-      userVote: voteMap.get(poll.id)?.find(v => v.userId === userId)
-    })),
+    data: enriched,
     meta: {
       total: polls.length,
       page,
@@ -1424,14 +1489,27 @@ export async function getPollDetails(
     throw new Error('Poll not found');
   }
   
+  const [enriched] = await enrichPolls([poll], userId);
+  return enriched;
+}
+
+async function syncPollOptionCounts(pollId: string, options: PollOption[]): Promise<PollOption[]> {
   const votes = await voteRepo().findBy({ pollId });
-  const userVote = votes.find(v => v.userId === userId);
-  
-  return {
-    ...poll,
-    totalVotes: votes.length,
-    userVote
-  };
+  const voteCounts = new Map<string, number>();
+
+  votes.forEach((vote) => {
+    (vote.optionIds || []).forEach((optionId) => {
+      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
+    });
+  });
+
+  const updatedOptions = options.map((option) => ({
+    ...option,
+    votes: voteCounts.get(option.id) || 0,
+  }));
+
+  await pollRepo().update(pollId, { options: updatedOptions });
+  return updatedOptions;
 }
 
 export async function updatePoll(
@@ -1461,7 +1539,6 @@ export async function updatePoll(
   if (allow_add_option !== undefined) updates.allowAddOption = allow_add_option;
   if (expires_at !== undefined) updates.expiresAt = new Date(expires_at);
   
-  // Update option labels if provided
   if (edited_option_labels && Array.isArray(edited_option_labels)) {
     const updatedOptions = poll.options.map((option: PollOption) => {
       const edit = edited_option_labels.find((e: any) => e.id === option.id);
@@ -1476,8 +1553,9 @@ export async function updatePoll(
   await pollRepo().update(pollId, updates);
   
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
-  
-  return updatedPoll;
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'edit');
+
+  return updatedPoll ? (await enrichPolls([updatedPoll], userId))[0] : null;
 }
 
 export async function votePoll(
@@ -1486,6 +1564,8 @@ export async function votePoll(
   pollId: string,
   optionIds: string[]
 ) {
+  await checkMembership(userId, conversationId);
+
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
@@ -1499,7 +1579,6 @@ export async function votePoll(
     throw new Error('Poll has expired');
   }
   
-  // Validate option IDs
   const validOptionIds = poll.options.map((o: PollOption) => o.id);
   const invalidOptionIds = optionIds.filter(id => !validOptionIds.includes(id));
   
@@ -1515,10 +1594,8 @@ export async function votePoll(
     throw new Error('Cannot select more than 20 options');
   }
   
-  // Remove existing vote
   await voteRepo().delete({ pollId, userId });
   
-  // Add new vote
   await voteRepo().save(voteRepo().create({
     id: uuid(),
     pollId,
@@ -1526,24 +1603,14 @@ export async function votePoll(
     optionIds
   }));
   
-  // Update option vote counts
-  const votes = await voteRepo().findBy({ pollId });
-  const voteCounts = new Map<string, number>();
-  
-  votes.forEach(vote => {
-    vote.optionIds.forEach(optionId => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-  
-  const updatedOptions = poll.options.map((option: PollOption) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0
-  }));
-  
-  await pollRepo().update(pollId, { options: updatedOptions });
-  
-  return { message: 'Vote recorded successfully' };
+  await syncPollOptionCounts(pollId, poll.options);
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'vote');
+
+  const updated = await pollRepo().findOneBy({ id: pollId });
+  return {
+    message: 'Vote recorded successfully',
+    poll: updated ? (await enrichPolls([updated], userId))[0] : null,
+  };
 }
 
 export async function withdrawVote(
@@ -1551,6 +1618,8 @@ export async function withdrawVote(
   conversationId: string,
   pollId: string
 ) {
+  await checkMembership(userId, conversationId);
+
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
@@ -1561,24 +1630,9 @@ export async function withdrawVote(
   }
   
   await voteRepo().delete({ pollId, userId });
-  
-  // Update option vote counts
-  const votes = await voteRepo().findBy({ pollId });
-  const voteCounts = new Map<string, number>();
-  
-  votes.forEach(vote => {
-    vote.optionIds.forEach(optionId => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-  
-  const updatedOptions = poll.options.map((option: PollOption) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0
-  }));
-  
-  await pollRepo().update(pollId, { options: updatedOptions });
-  
+  await syncPollOptionCounts(pollId, poll.options);
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'withdraw');
+
   return { message: 'Vote withdrawn successfully' };
 }
 
@@ -1588,36 +1642,50 @@ export async function addPollOption(
   pollId: string,
   label: string
 ) {
+  await checkMembership(userId, conversationId);
+
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
   }
   
-  if (poll.createdBy !== userId) {
-    throw new Error('Only the poll creator can add options');
-  }
-  
-  if (!poll.allowAddOption) {
-    throw new Error('This poll does not allow adding options');
+  if (!poll.allowAddOption && poll.createdBy !== userId) {
+    throw new Error('Bình chọn này không cho phép thành viên thêm phương án mới');
   }
   
   if (poll.status !== 'OPEN') {
     throw new Error('Cannot add options to closed poll');
   }
+
+  if (poll.expiresAt && poll.expiresAt < new Date()) {
+    throw new Error('Poll has expired');
+  }
   
   if (poll.options.length >= 20) {
     throw new Error('Poll cannot have more than 20 options');
   }
+
+  const trimmedLabel = (label || '').trim();
+  if (!trimmedLabel) {
+    throw new Error('Option label is required');
+  }
+  if (trimmedLabel.length > 150) {
+    throw new Error('Option label must be 150 characters or less');
+  }
+  if (poll.options.some((o: PollOption) => o.label.trim().toLowerCase() === trimmedLabel.toLowerCase())) {
+    throw new Error('Phương án này đã tồn tại');
+  }
   
   const newOption: PollOption = {
     id: uuid(),
-    label: label.trim(),
+    label: trimmedLabel,
     votes: 0,
     createdAt: new Date()
   };
   
   const updatedOptions = [...poll.options, newOption];
   await pollRepo().update(pollId, { options: updatedOptions });
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'add_option');
   
   return { message: 'Option added successfully', option: newOption };
 }
@@ -1652,6 +1720,7 @@ export async function removePollOption(
   
   const updatedOptions = poll.options.filter((o: PollOption) => o.id !== optionId);
   await pollRepo().update(pollId, { options: updatedOptions });
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'remove_option');
   
   return { message: 'Option removed successfully' };
 }
@@ -1685,9 +1754,9 @@ export async function closePoll(
     closedBy: userId 
   });
   
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'close');
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
-  
-  return updatedPoll;
+  return updatedPoll ? (await enrichPolls([updatedPoll], userId))[0] : null;
 }
 
 export async function deletePoll(
@@ -1711,6 +1780,7 @@ export async function deletePoll(
 
   await voteRepo().delete({ pollId });
   await pollRepo().delete({ id: pollId });
+  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'delete');
 
   return { success: true, message: 'Poll deleted successfully' };
 }
