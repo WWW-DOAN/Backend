@@ -1008,6 +1008,90 @@ router.patch('/:conversationId/group-settings',
   }
 );
 
+// 6.4b Lấy cài đặt nhóm
+router.get('/:conversationId/group-settings',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.getGroupSettings(
+        req.userId!,
+        req.params.conversationId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
+// 6.4c Danh sách yêu cầu tham gia nhóm đang chờ duyệt
+router.get('/:conversationId/join-requests',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.listJoinRequests(
+        req.userId!,
+        req.params.conversationId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
+// 6.4d Duyệt yêu cầu tham gia nhóm
+router.post('/:conversationId/join-requests/:requestId/approve',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    param('requestId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.approveJoinRequest(
+        req.userId!,
+        req.params.conversationId,
+        req.params.requestId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
+// 6.4e Từ chối yêu cầu tham gia nhóm
+router.post('/:conversationId/join-requests/:requestId/reject',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    param('requestId').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const result = await conversationService.rejectJoinRequest(
+        req.userId!,
+        req.params.conversationId,
+        req.params.requestId
+      );
+      res.json(result);
+    } catch (e: any) {
+      res.status(403).json({ message: e.message });
+    }
+  }
+);
+
 // 6.5 Giải tán nhóm
 router.post('/:conversationId/disband',
   authenticate,

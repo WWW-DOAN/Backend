@@ -1,7 +1,9 @@
 import { v4 as uuid } from 'uuid';
 import {
   AppDataSource,
+  Conversation,
   ConversationMember,
+  ConversationSettings,
   Message,
   MessageForward,
   MessagePin,
@@ -11,6 +13,8 @@ import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { getCachedMessages, getCachedMessageData } from '../redis-messages';
 
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
+const conversationRepo = () => AppDataSource.getRepository(Conversation);
+const settingsRepo = () => AppDataSource.getRepository(ConversationSettings);
 const messageRepo = () => AppDataSource.getRepository(Message);
 const pinRepo = () => AppDataSource.getRepository(MessagePin);
 const reactionRepo = () => AppDataSource.getRepository(MessageReaction);
@@ -77,13 +81,28 @@ export async function listMessages(
   cursor?: string,
   limit: number = 50
 ) {
-  await ensureMember(userId, conversationId);
+  const member = await ensureMember(userId, conversationId);
 
   const safeLimit = Math.max(1, Math.min(limit, 100));
 
+  let minCreatedAtMs = 0;
+  const conversation = await conversationRepo().findOneBy({ id: conversationId });
+  if (conversation?.type === 'GROUP') {
+    const settings = await settingsRepo().findOneBy({ conversationId });
+    const allowPast = settings?.policies?.allowViewPastMessages !== false;
+    const isAdmin = member.role === 'OWNER' || member.role === 'ADMIN';
+    if (!allowPast && !isAdmin && member.joinedAt) {
+      minCreatedAtMs = Math.max(minCreatedAtMs, new Date(member.joinedAt).getTime());
+    }
+    const retentionDays = Number(settings?.policies?.messageRetention) || 0;
+    if (retentionDays > 0) {
+      minCreatedAtMs = Math.max(minCreatedAtMs, Date.now() - retentionDays * 86400 * 1000);
+    }
+  }
+
   // Fast path: try Redis read model first
   const cached = await getCachedMessages(conversationId, safeLimit, cursor);
-  if (cached.messageIds.length > 0) {
+  if (cached.messageIds.length > 0 && minCreatedAtMs === 0) {
     const cachedData = await getCachedMessageData(cached.messageIds);
     const cachedItems: any[] = [];
 
@@ -164,6 +183,9 @@ export async function listMessages(
 
   if (cursor) {
     qb.andWhere('m.created_at < :cursorDate', { cursorDate: new Date(Number(cursor)) });
+  }
+  if (minCreatedAtMs > 0) {
+    qb.andWhere('m.created_at >= :minCreatedAt', { minCreatedAt: new Date(minCreatedAtMs) });
   }
 
   const rows = await qb.getMany();
@@ -465,6 +487,17 @@ export async function pinMessage(
     throw new Error('Message timestamp mismatch');
   }
 
+  // Thực thi quyền ghim tin nhắn trong nhóm
+  if (member.role !== 'OWNER' && member.role !== 'ADMIN') {
+    const conversation = await conversationRepo().findOneBy({ id: conversationId });
+    if (conversation?.type === 'GROUP') {
+      const settings = await settingsRepo().findOneBy({ conversationId });
+      if (settings?.permissions?.canPinMessage === false) {
+        throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền ghim tin nhắn trong nhóm này');
+      }
+    }
+  }
+
   const existing = await pinRepo().findOneBy({ messageId, conversationId });
   if (existing) return existing;
 
@@ -506,8 +539,17 @@ export async function unpinMessage(
   }
 
   const isAdmin = member.role === 'OWNER' || member.role === 'ADMIN';
-  if (!isAdmin && pin.pinnedBy !== userId) {
-    throw new Error('Only pin owner or admin can unpin');
+  if (!isAdmin) {
+    const conversation = await conversationRepo().findOneBy({ id: conversationId });
+    if (conversation?.type === 'GROUP') {
+      const settings = await settingsRepo().findOneBy({ conversationId });
+      if (settings?.permissions?.canPinMessage === false) {
+        throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền bỏ ghim tin nhắn trong nhóm này');
+      }
+    }
+    if (pin.pinnedBy !== userId) {
+      throw new Error('Only pin owner or admin can unpin');
+    }
   }
 
   await pinRepo().delete({ id: pin.id });

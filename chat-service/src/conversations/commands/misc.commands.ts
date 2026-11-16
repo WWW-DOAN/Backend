@@ -2,6 +2,7 @@ import { fetchUserInfo } from '../../auth-client';
 import { ConversationFeatures, ConversationPermissions, ConversationPolicies } from '../../db';
 import { cacheDeletePattern } from '../../redis';
 import {
+  checkAdminPermission,
   checkMembership,
   checkOwnerPermission,
   conversationRepo,
@@ -77,14 +78,21 @@ export async function updateGroupSettings(
   policies?: ConversationPolicies,
   features?: ConversationFeatures
 ) {
-  await checkOwnerPermission(userId, conversationId);
+  // Trưởng nhóm và Phó nhóm đều có quyền chỉnh sửa cài đặt nhóm
+  const actor = await checkAdminPermission(userId, conversationId);
 
   const existing = await settingsRepo().findOneBy({ conversationId });
 
   const updateData: any = {};
-  if (permissions !== undefined) updateData.permissions = permissions;
-  if (policies !== undefined) updateData.policies = policies;
-  if (features !== undefined) updateData.features = features;
+  if (permissions !== undefined) {
+    updateData.permissions = { ...(existing?.permissions ?? {}), ...permissions };
+  }
+  if (policies !== undefined) {
+    updateData.policies = { ...(existing?.policies ?? {}), ...policies };
+  }
+  if (features !== undefined) {
+    updateData.features = { ...(existing?.features ?? {}), ...features };
+  }
 
   if (existing) {
     await settingsRepo().update({ conversationId }, updateData);
@@ -95,7 +103,16 @@ export async function updateGroupSettings(
     }));
   }
 
-  return settingsRepo().findOneBy({ conversationId });
+  const updated = await settingsRepo().findOneBy({ conversationId });
+
+  const actorName = (await fetchUserInfo(userId))?.displayName ?? userId;
+  persistAndNotifySystemEvent(conversationId, userId, 'GROUP_SETTINGS_UPDATED', {
+    updated_by_name: actorName,
+    updated_by_id: userId,
+    updated_by_role: actor.role,
+  });
+
+  return updated;
 }
 
 export async function disbandGroup(

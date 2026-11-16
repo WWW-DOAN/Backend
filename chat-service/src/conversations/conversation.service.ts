@@ -14,6 +14,7 @@ import {
   GroupCallParticipant,
   ConversationSettings,
   UserPinnedConversation,
+  GroupJoinRequest,
   PollOption,
   CallParticipant,
   ConversationPermissions,
@@ -85,6 +86,45 @@ const groupSessionRepo = () => AppDataSource.getRepository(GroupCallSession);
 const groupParticipantRepo = () => AppDataSource.getRepository(GroupCallParticipant);
 const settingsRepo = () => AppDataSource.getRepository(ConversationSettings);
 const pinnedRepo = () => AppDataSource.getRepository(UserPinnedConversation);
+const joinRequestRepo = () => AppDataSource.getRepository(GroupJoinRequest);
+
+export const DEFAULT_GROUP_PERMISSIONS: ConversationPermissions = {
+  canAddMembers: true,
+  canRemoveMembers: true,
+  canCreatePolls: true,
+  canStartCall: true,
+  canSendMessage: true,
+  canSendMedia: true,
+  canPinMessage: true,
+  canUpdateGroupInfo: false,
+};
+
+export const DEFAULT_GROUP_POLICIES: ConversationPolicies = {
+  maxMembers: 100,
+  inviteApproval: false,
+  messageRetention: 0,
+  allowJoinViaLink: true,
+  allowViewPastMessages: true,
+  hideMemberList: false,
+};
+
+const DEFAULT_GROUP_FEATURES: ConversationFeatures = {
+  polls: true,
+  calls: true,
+  fileSharing: true,
+  reactions: true,
+};
+
+/** Merge stored settings with defaults so the client always receives a full object. */
+export function normalizeGroupSettings(
+  settings?: ConversationSettings | null
+): { permissions: ConversationPermissions; policies: ConversationPolicies; features: ConversationFeatures } {
+  return {
+    permissions: { ...DEFAULT_GROUP_PERMISSIONS, ...(settings?.permissions ?? {}) },
+    policies: { ...DEFAULT_GROUP_POLICIES, ...(settings?.policies ?? {}) },
+    features: { ...DEFAULT_GROUP_FEATURES, ...(settings?.features ?? {}) },
+  };
+}
 
 // Helper functions
 function buildDirectKey(userId1: string, userId2: string): string {
@@ -113,6 +153,33 @@ async function checkOwnerPermission(userId: string, conversationId: string): Pro
     throw new Error('Only owner can perform this action');
   }
   return member;
+}
+
+/** Load settings for many conversations in one query, keyed by conversationId. */
+async function loadSettingsMap(conversationIds: string[]) {
+  const map = new Map<string, ConversationSettings>();
+  if (conversationIds.length === 0) return map;
+  const rows = await settingsRepo()
+    .createQueryBuilder('s')
+    .where('s.conversation_id IN (:...ids)', { ids: conversationIds })
+    .getMany();
+  rows.forEach((row) => map.set(row.conversationId, row));
+  return map;
+}
+
+/** Return stored settings, creating (and persisting) defaults when absent. */
+export async function ensureGroupSettings(conversationId: string) {
+  const existing = await settingsRepo().findOneBy({ conversationId });
+  if (existing) return existing;
+
+  const created = settingsRepo().create({
+    conversationId,
+    permissions: DEFAULT_GROUP_PERMISSIONS,
+    policies: DEFAULT_GROUP_POLICIES,
+    features: DEFAULT_GROUP_FEATURES,
+  });
+  await settingsRepo().save(created);
+  return settingsRepo().findOneBy({ conversationId });
 }
 
 // 1. Quản lý Conversation cơ bản
@@ -183,6 +250,8 @@ export async function listConversations(userId: string, page: number = 1, limit:
       .getMany();
     const pinnedSet = new Set(pinned.map(p => p.conversationId));
 
+    const settingsMap = await loadSettingsMap(conversationIds);
+
     const result = {
       data: summaries.map(s => {
         const convMembers = memberMap.get(s.conversationId) || [];
@@ -206,6 +275,7 @@ export async function listConversations(userId: string, page: number = 1, limit:
           name,
           members: convMembers,
           memberCount: convMembers.length,
+          settings: normalizeGroupSettings(settingsMap.get(s.conversationId)),
           isPinned: pinnedSet.has(s.conversationId),
           isMuted: (convMembers.find((m: any) => m.userId === userId) as any)?.isMuted ?? false,
           unreadCount: s.unreadCount ?? 0,
@@ -292,8 +362,7 @@ export async function listConversations(userId: string, page: number = 1, limit:
     .getMany();
   
   const pinnedSet = new Set(pinned.map(p => p.conversationId));
-
-  // Fetch last message details for each conversation
+  const settingsMap = await loadSettingsMap(conversationIds);
   const lastMessageIds = conversations.map(c => c.lastMessageId).filter(Boolean) as string[];
   const lastMessageData = new Map<string, { id: string; content: string; createdAt: Date; senderId: string; senderName: string }>();
   if (lastMessageIds.length > 0) {
@@ -335,6 +404,7 @@ export async function listConversations(userId: string, page: number = 1, limit:
         ...c,
         name,
         members,
+        settings: normalizeGroupSettings(settingsMap.get(c.id)),
         isPinned: pinnedSet.has(c.id),
         isMuted: (members.find((m: any) => m.userId === userId) as any)?.isMuted ?? false,
         lastMessage,
@@ -371,6 +441,10 @@ export async function getConversationById(userId: string, conversationId: string
     role: m.role,
   }));
 
+  const settings = conversation.type === 'GROUP'
+    ? normalizeGroupSettings(await ensureGroupSettings(conversationId))
+    : undefined;
+
   let lastMessage: { id: string; content: string; createdAt: Date; senderId: string; senderName: string } | undefined;
   if (conversation.lastMessageId) {
     const msg = await messageRepo().findOneBy({ id: conversation.lastMessageId });
@@ -390,6 +464,7 @@ export async function getConversationById(userId: string, conversationId: string
   return {
     ...conversation,
     members: enrichedMembers,
+    settings,
     lastMessage,
   };
 }
@@ -441,12 +516,18 @@ export async function createGroupConversation(
       canRemoveMembers: true,
       canCreatePolls: true,
       canStartCall: true,
-      canSendMessage: true
+      canSendMessage: true,
+      canSendMedia: true,
+      canPinMessage: true,
+      canUpdateGroupInfo: false,
     },
     policies: {
       maxMembers: 100,
       inviteApproval: false,
-      messageRetention: 30
+      messageRetention: 0,
+      allowJoinViaLink: true,
+      allowViewPastMessages: true,
+      hideMemberList: false,
     },
     features: {
       polls: true,
@@ -594,7 +675,19 @@ export async function updateConversation(
   name?: string,
   avatarUrl?: string
 ) {
-  await checkAdminPermission(userId, conversationId);
+  const actor = await checkMembership(userId, conversationId);
+
+  // Trưởng/Phó nhóm luôn được đổi thông tin nhóm; thành viên thường chỉ khi được bật quyền
+  if (actor.role !== 'OWNER' && actor.role !== 'ADMIN') {
+    const conversationRow = await conversationRepo().findOneBy({ id: conversationId });
+    if (conversationRow?.type !== 'GROUP') {
+      throw new Error('Only admin or owner can perform this action');
+    }
+    const settings = normalizeGroupSettings(await ensureGroupSettings(conversationId));
+    if (!settings.permissions.canUpdateGroupInfo) {
+      throw new Error('Bạn không có quyền thay đổi thông tin nhóm');
+    }
+  }
   
   const updateData: any = {};
   if (name !== undefined) updateData.title = name.trim();
@@ -699,6 +792,47 @@ export async function addMembers(
   
   if (newMemberIds.length === 0) {
     throw new Error('All users are already members');
+  }
+
+  // Chính sách: nếu bật duyệt thành viên và người mời là thành viên thường -> tạo yêu cầu chờ duyệt
+  if (settings?.policies?.inviteApproval && currentMember.role === 'MEMBER') {
+    const createdRequests: string[] = [];
+    for (const targetId of newMemberIds) {
+      const pending = await joinRequestRepo().findOneBy({
+        conversationId,
+        userId: targetId,
+        status: 'PENDING',
+      });
+      if (!pending) {
+        await joinRequestRepo().save(joinRequestRepo().create({
+          id: uuid(),
+          conversationId,
+          userId: targetId,
+          status: 'PENDING',
+          source: 'INVITE',
+        }));
+        createdRequests.push(targetId);
+      }
+    }
+
+    if (createdRequests.length > 0) {
+      const displayNames = await resolveDisplayNames([userId, ...createdRequests]);
+      persistAndNotifySystemEvent(
+        conversationId,
+        userId,
+        'JOIN_REQUEST_CREATED',
+        {
+          user_id: createdRequests[0],
+          user_name: displayNames.get(createdRequests[0]) ?? createdRequests[0],
+          invited_by: displayNames.get(userId) ?? userId,
+        }
+      ).catch(() => {});
+    }
+
+    return {
+      pendingApproval: true,
+      message: `Đã gửi yêu cầu thêm ${newMemberIds.length} thành viên tới Trưởng/Phó nhóm để phê duyệt`,
+    };
   }
   
   await memberRepo().save(newMemberIds.map(userId => 
@@ -856,6 +990,9 @@ export async function transferOwnership(
     { role: 'OWNER' }
   );
 
+  const allMembers = await memberRepo().findBy({ conversationId });
+  invalidateConversationListCache(allMembers.map(m => m.userId));
+
   const ownerNames = await resolveDisplayNames([userId, newOwnerId]);
 
   persistAndNotifySystemEvent(
@@ -895,6 +1032,9 @@ export async function updateMemberRole(
   await memberRepo().update({ conversationId, userId: memberId }, { role: newRole });
 
   const updatedMember = await memberRepo().findOneBy({ conversationId, userId: memberId });
+
+  const allMembers = await memberRepo().findBy({ conversationId });
+  invalidateConversationListCache(allMembers.map(m => m.userId));
 
   const roleNames = await resolveDisplayNames([userId, memberId]);
 
@@ -1147,7 +1287,18 @@ export async function createPoll(
   conversationId: string,
   pollData: any
 ) {
-  await checkMembership(userId, conversationId);
+  const member = await checkMembership(userId, conversationId);
+
+  // Quyền tạo bình chọn (Trưởng/Phó nhóm luôn được phép)
+  if (member.role !== 'OWNER' && member.role !== 'ADMIN') {
+    const conversation = await conversationRepo().findOneBy({ id: conversationId });
+    if (conversation?.type === 'GROUP') {
+      const settings = normalizeGroupSettings(await ensureGroupSettings(conversationId));
+      if (!settings.permissions.canCreatePolls) {
+        throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền tạo bình chọn trong nhóm này');
+      }
+    }
+  }
   
   const { question, options, allow_multiple, allow_add_option, is_anonymous, expires_in_hours } = pollData;
   
@@ -2041,27 +2192,190 @@ export async function updateGroupSettings(
   policies?: ConversationPolicies,
   features?: ConversationFeatures
 ) {
-  await checkOwnerPermission(userId, conversationId);
-  
-  const existing = await settingsRepo().findOneBy({ conversationId });
-  
-  const updateData: any = {};
-  if (permissions !== undefined) updateData.permissions = permissions;
-  if (policies !== undefined) updateData.policies = policies;
-  if (features !== undefined) updateData.features = features;
-  
-  if (existing) {
-    await settingsRepo().update({ conversationId }, updateData);
-  } else {
-    await settingsRepo().save(settingsRepo().create({
+  // Cả Trưởng nhóm và Phó nhóm đều được chỉnh sửa cài đặt nhóm
+  const actor = await checkAdminPermission(userId, conversationId);
+
+  const existing = await ensureGroupSettings(conversationId);
+  const current = normalizeGroupSettings(existing);
+
+  const mergedPermissions = permissions !== undefined
+    ? { ...current.permissions, ...permissions }
+    : current.permissions;
+  const mergedPolicies = policies !== undefined
+    ? { ...current.policies, ...policies }
+    : current.policies;
+  const mergedFeatures = features !== undefined
+    ? { ...current.features, ...features }
+    : current.features;
+
+  await settingsRepo().update(
+    { conversationId },
+    {
+      permissions: mergedPermissions,
+      policies: mergedPolicies,
+      features: mergedFeatures,
+    }
+  );
+
+  const updated = await settingsRepo().findOneBy({ conversationId });
+  const normalized = normalizeGroupSettings(updated);
+
+  // Đồng bộ realtime tới mọi thành viên
+  const allMembers = await memberRepo().findBy({ conversationId });
+  invalidateConversationListCache(allMembers.map(m => m.userId));
+
+  const actorName = (await fetchUserInfo(userId))?.displayName ?? userId;
+  persistAndNotifySystemEvent(
+    conversationId,
+    userId,
+    'GROUP_SETTINGS_UPDATED',
+    {
+      updated_by_name: actorName,
+      updated_by_id: userId,
+      updated_by_role: actor.role,
+      settings: normalized,
+    }
+  ).catch((err: any) => console.error('[updateGroupSettings] notify error:', err));
+
+  return normalized;
+}
+
+/** Lấy cài đặt nhóm (tự tạo mặc định nếu chưa có). */
+export async function getGroupSettings(userId: string, conversationId: string) {
+  await checkMembership(userId, conversationId);
+  const conversation = await conversationRepo().findOneBy({ id: conversationId });
+  if (!conversation) throw new Error('Conversation not found');
+
+  const settings = await ensureGroupSettings(conversationId);
+  return {
+    conversationId,
+    type: conversation.type,
+    settings: normalizeGroupSettings(settings),
+  };
+}
+
+/** Danh sách yêu cầu tham gia nhóm đang chờ duyệt (chỉ Trưởng/Phó nhóm). */
+export async function listJoinRequests(userId: string, conversationId: string) {
+  await checkAdminPermission(userId, conversationId);
+
+  const requests = await joinRequestRepo()
+    .createQueryBuilder('r')
+    .where('r.conversation_id = :conversationId', { conversationId })
+    .andWhere('r.status = :status', { status: 'PENDING' })
+    .orderBy('r.created_at', 'ASC')
+    .getMany();
+
+  const userInfoMap = await fetchUsersInfo(requests.map(r => r.userId));
+
+  return {
+    data: requests.map((request) => {
+      const info = userInfoMap.get(request.userId);
+      return {
+        id: request.id,
+        conversationId: request.conversationId,
+        userId: request.userId,
+        status: request.status,
+        source: request.source,
+        createdAt: request.createdAt,
+        displayName: info?.displayName ?? request.userId,
+        username: info?.username ?? null,
+        avatarUrl: info?.avatarUrl ?? null,
+      };
+    }),
+  };
+}
+
+async function addMemberFromJoinRequest(
+  conversationId: string,
+  targetUserId: string,
+  actorId: string
+) {
+  const conversation = await conversationRepo().findOneBy({ id: conversationId });
+  if (!conversation) throw new Error('Conversation not found');
+
+  const existingMember = await memberRepo().findOneBy({ conversationId, userId: targetUserId });
+  if (!existingMember) {
+    await memberRepo().save(memberRepo().create({
       conversationId,
-      ...updateData
+      userId: targetUserId,
+      role: 'MEMBER',
+      joinedAt: new Date(),
     }));
   }
-  
-  const updated = await settingsRepo().findOneBy({ conversationId });
-  
-  return updated;
+
+  await summaryRepo().upsert({
+    userId: targetUserId,
+    conversationId,
+    conversationType: conversation.type,
+    conversationTitle: conversation.title || undefined,
+    conversationAvatar: conversation.avatarUrl || undefined,
+  }, ['userId', 'conversationId']);
+
+  const allMembers = await memberRepo().findBy({ conversationId });
+  invalidateConversationListCache(allMembers.map(m => m.userId));
+
+  notifyNewConversation({
+    conversationId,
+    type: conversation.type,
+    createdBy: actorId,
+    memberIds: [targetUserId],
+    title: conversation.title,
+  }).catch(() => {});
+
+  const names = await resolveDisplayNames([targetUserId]);
+  persistAndNotifySystemEvent(
+    conversationId,
+    actorId,
+    'MEMBER_ADDED',
+    {
+      added_by_name: (await fetchUserInfo(actorId))?.displayName ?? actorId,
+      added_members: [{ full_name: names.get(targetUserId) ?? targetUserId }],
+    }
+  ).catch(() => {});
+}
+
+/** Duyệt một yêu cầu tham gia nhóm. */
+export async function approveJoinRequest(
+  userId: string,
+  conversationId: string,
+  requestId: string
+) {
+  await checkAdminPermission(userId, conversationId);
+
+  const request = await joinRequestRepo().findOneBy({ id: requestId, conversationId });
+  if (!request) throw new Error('Không tìm thấy yêu cầu tham gia');
+  if (request.status !== 'PENDING') throw new Error('Yêu cầu này đã được xử lý');
+
+  await addMemberFromJoinRequest(conversationId, request.userId, userId);
+
+  await joinRequestRepo().update(requestId, {
+    status: 'APPROVED',
+    reviewedBy: userId,
+    reviewedAt: new Date(),
+  });
+
+  return { message: 'Đã duyệt yêu cầu tham gia nhóm', userId: request.userId };
+}
+
+/** Từ chối một yêu cầu tham gia nhóm. */
+export async function rejectJoinRequest(
+  userId: string,
+  conversationId: string,
+  requestId: string
+) {
+  await checkAdminPermission(userId, conversationId);
+
+  const request = await joinRequestRepo().findOneBy({ id: requestId, conversationId });
+  if (!request) throw new Error('Không tìm thấy yêu cầu tham gia');
+  if (request.status !== 'PENDING') throw new Error('Yêu cầu này đã được xử lý');
+
+  await joinRequestRepo().update(requestId, {
+    status: 'REJECTED',
+    reviewedBy: userId,
+    reviewedAt: new Date(),
+  });
+
+  return { message: 'Đã từ chối yêu cầu tham gia nhóm' };
 }
 
 export async function disbandGroup(
@@ -2150,11 +2464,54 @@ export async function joinGroupByInviteCode(userId: string, inviteCode: string) 
     };
   }
 
-  const settings = await settingsRepo().findOneBy({ conversationId });
-  const maxMembers = settings?.policies?.maxMembers || 100;
+  const settings = await ensureGroupSettings(conversationId);
+  const policies = normalizeGroupSettings(settings).policies;
+
+  // Chính sách: có cho phép tham gia bằng liên kết hay không
+  if (policies.allowJoinViaLink === false) {
+    throw new Error('Liên kết tham gia nhóm đã bị vô hiệu hóa bởi Quản trị viên');
+  }
+
+  const maxMembers = policies.maxMembers || 100;
   const existingMembers = await memberRepo().findBy({ conversationId });
   if (existingMembers.length >= maxMembers) {
     throw new Error(`Nhóm đã đạt số lượng tối đa (${maxMembers} thành viên)`);
+  }
+
+  // Chính sách: cần Quản trị viên phê duyệt trước khi vào nhóm
+  if (policies.inviteApproval) {
+    const pending = await joinRequestRepo().findOneBy({
+      conversationId,
+      userId,
+      status: 'PENDING',
+    });
+
+    if (!pending) {
+      await joinRequestRepo().save(joinRequestRepo().create({
+        id: uuid(),
+        conversationId,
+        userId,
+        status: 'PENDING',
+        source: 'LINK',
+      }));
+
+      // Thông báo tới Trưởng/Phó nhóm để họ duyệt
+      persistAndNotifySystemEvent(
+        conversationId,
+        userId,
+        'JOIN_REQUEST_CREATED',
+        {
+          user_id: userId,
+          user_name: (await fetchUserInfo(userId))?.displayName ?? userId,
+        }
+      ).catch(() => {});
+    }
+
+    return {
+      conversationId,
+      status: 'PENDING_APPROVAL' as const,
+      message: 'Yêu cầu tham gia đã được gửi tới Quản trị viên nhóm. Vui lòng chờ phê duyệt.',
+    };
   }
 
   // Thêm thành viên mới

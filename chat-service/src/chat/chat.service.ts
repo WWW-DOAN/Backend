@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid';
 import axios from 'axios';
-import { AppDataSource, Conversation, ConversationMember, Message, User } from '../db';
+import { AppDataSource, Conversation, ConversationMember, ConversationSettings, Message, User } from '../db';
 import { publishNewMessage } from '../rabbitmq';
 import { getRedisClient } from '../redis';
 import { config } from '../config';
@@ -10,6 +10,7 @@ const conversationRepo = () => AppDataSource.getRepository(Conversation);
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
 const messageRepo = () => AppDataSource.getRepository(Message);
 const userRepo = () => AppDataSource.getRepository(User);
+const settingsRepo = () => AppDataSource.getRepository(ConversationSettings);
 
 const IDEMPOTENCY_TTL = 300;
 
@@ -126,6 +127,17 @@ export async function sendMessage(
   
   const isMember = await memberRepo().findOneBy({ conversationId, userId });
   if (!isMember) throw new Error('You are not a member of this conversation');
+
+  // Thực thi cài đặt nhóm: chặn gửi tin nhắn / media với thành viên thường
+  if (conversation.type === 'GROUP' && isMember.role !== 'OWNER' && isMember.role !== 'ADMIN') {
+    const settings = await settingsRepo().findOneBy({ conversationId });
+    if (settings?.permissions?.canSendMessage === false) {
+      throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi tin nhắn trong nhóm này');
+    }
+    if (settings?.permissions?.canSendMedia === false && (attachments?.length ?? 0) > 0) {
+      throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi hình ảnh, video, tập tin trong nhóm này');
+    }
+  }
   
   const trimmedContent = content.trim();
   if (!trimmedContent && (!attachments || attachments.length === 0)) {

@@ -243,6 +243,14 @@ app.delete('/api/conversations/:conversationId/pin', authenticate, (req, res) =>
 // 6.4 Cập nhật cài đặt nhóm
 app.patch('/api/conversations/:conversationId/group-settings', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-settings`, true));
 
+// 6.4b Lấy cài đặt nhóm
+app.get('/api/conversations/:conversationId/group-settings', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-settings`, true));
+
+// 6.4c Yêu cầu tham gia nhóm (chờ duyệt)
+app.get('/api/conversations/:conversationId/join-requests', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/join-requests`, true));
+app.post('/api/conversations/:conversationId/join-requests/:requestId/approve', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/join-requests/${req.params.requestId}/approve`, true));
+app.post('/api/conversations/:conversationId/join-requests/:requestId/reject', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/join-requests/${req.params.requestId}/reject`, true));
+
 // 6.5 Giải tán nhóm
 app.post('/api/conversations/:conversationId/disband', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/disband`, true));
 

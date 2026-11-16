@@ -108,6 +108,23 @@ export class ConversationInvite {
   @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
 }
 
+@Entity('group_join_requests')
+@Index(['conversationId', 'status'])
+@Index(['conversationId', 'userId', 'status'])
+@Index(['userId'])
+export class GroupJoinRequest {
+  @PrimaryColumn('varchar', { length: 36 }) id!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
+  @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
+  @Column('varchar', { length: 20, name: 'status', default: 'PENDING' })
+  status!: 'PENDING' | 'APPROVED' | 'REJECTED';
+  @Column('varchar', { length: 36, name: 'reviewed_by', nullable: true }) reviewedBy?: string;
+  @Column('datetime', { name: 'reviewed_at', nullable: true }) reviewedAt?: Date;
+  @Column('varchar', { length: 20, name: 'source', default: 'LINK' }) source!: 'LINK' | 'INVITE';
+  @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
+  @UpdateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
+}
+
 @Entity('conversation_polls')
 @Index(['conversationId', 'status'])
 export class ConversationPoll {
@@ -235,12 +252,24 @@ export interface ConversationPermissions {
   canCreatePolls: boolean;
   canStartCall: boolean;
   canSendMessage: boolean;
+  /** Cho phép thành viên thường gửi ảnh/video/tệp đính kèm */
+  canSendMedia?: boolean;
+  /** Cho phép thành viên thường ghim tin nhắn */
+  canPinMessage?: boolean;
+  /** Cho phép thành viên thường đổi tên/ảnh đại diện nhóm */
+  canUpdateGroupInfo?: boolean;
 }
 
 export interface ConversationPolicies {
   maxMembers: number;
   inviteApproval: boolean;
   messageRetention: number; // days
+  /** Cho phép tham gia bằng liên kết mời */
+  allowJoinViaLink?: boolean;
+  /** Cho phép thành viên mới đọc tin nhắn cũ */
+  allowViewPastMessages?: boolean;
+  /** Ẩn danh sách thành viên với thành viên thường */
+  hideMemberList?: boolean;
 }
 
 export interface ConversationFeatures {
@@ -340,6 +369,7 @@ function buildDataSource(): DataSourceOptions {
       MessageReaction,
       MessageForward,
       ConversationInvite,
+      GroupJoinRequest,
       ConversationPoll,
       PollVote,
       ConversationCall,
