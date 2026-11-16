@@ -98,6 +98,45 @@ public class CallStompController {
         logger.info("Call hangup from user {} in conv {}", userId, conversationId);
     }
 
+    @MessageMapping("/call.ready")
+    public void handleCallReady(Map<String, Object> payload, SimpMessageHeaderAccessor headerAccessor) {
+        String conversationId = getString(payload, "conversation_id");
+        Principal principal = headerAccessor.getUser();
+        String userId = principal != null ? principal.getName() : "unknown";
+
+        if (conversationId == null) {
+            logger.warn("User {} attempted to send call.ready with missing conversation_id", userId);
+            return;
+        }
+
+        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+            "type", "ready",
+            "sender_id", userId
+        ));
+        logger.info("Call ready signal from user {} in conv {}", userId, conversationId);
+    }
+
+    @MessageMapping("/call.media-state")
+    public void handleCallMediaState(Map<String, Object> payload, SimpMessageHeaderAccessor headerAccessor) {
+        String conversationId = getString(payload, "conversation_id");
+        Principal principal = headerAccessor.getUser();
+        String userId = principal != null ? principal.getName() : "unknown";
+
+        if (conversationId == null) {
+            return;
+        }
+
+        boolean audioMuted = Boolean.TRUE.equals(payload.get("audio_muted"));
+        boolean videoMuted = Boolean.TRUE.equals(payload.get("video_muted"));
+
+        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+            "type", "media-state",
+            "sender_id", userId,
+            "audio_muted", audioMuted,
+            "video_muted", videoMuted
+        ));
+    }
+
     private String getString(Map<String, Object> map, String key) {
         Object value = map.get(key);
         return value != null ? value.toString() : null;

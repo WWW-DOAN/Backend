@@ -285,6 +285,7 @@ public class RealtimeController {
                     request.callId(),
                     request.startedBy(),
                     request.type(),
+                    request.eventType(),
                     request.callerName(),
                     request.callerAvatarUrl(),
                     request.memberIds()
@@ -308,8 +309,8 @@ public class RealtimeController {
                     .body(ApiResponse.error("Invalid internal API key"));
         }
 
-        logger.info("Processing group call notification: session {} in conv {} by {}",
-                request.sessionId(), request.conversationId(), request.startedBy());
+        logger.info("Processing group call notification: session {} in conv {} by {} (type: {})",
+                request.sessionId(), request.conversationId(), request.startedBy(), request.callType());
 
         try {
             messageBroadcastService.broadcastGroupCallNotification(
@@ -318,6 +319,7 @@ public class RealtimeController {
                     request.sfuRoomId(),
                     request.startedBy(),
                     request.hostId(),
+                    request.callType(),
                     request.callerName(),
                     request.callerAvatarUrl(),
                     request.memberIds()

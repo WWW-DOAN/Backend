@@ -313,24 +313,23 @@ public class MessageBroadcastService {
         }
     }
 
-    public void broadcastCallNotification(String conversationId, String callId, String startedBy, String type, String callerName, String callerAvatarUrl, List<String> memberIds) {
+    public void broadcastCallNotification(String conversationId, String callId, String startedBy, String type, String eventType, String callerName, String callerAvatarUrl, List<String> memberIds) {
+        String resolvedEventType = (eventType != null && !eventType.isBlank()) ? eventType : "incoming_call";
         Map<String, Object> notification = new java.util.HashMap<>(Map.of(
-            "type", "incoming_call",
+            "type", resolvedEventType,
             "call_id", callId,
             "conversation_id", conversationId,
             "started_by", startedBy,
-            "call_type", type,
-            "caller_name", callerName
+            "call_type", type != null ? type : "AUDIO",
+            "caller_name", callerName != null ? callerName : ""
         ));
         notification.put("caller_avatar_url", callerAvatarUrl);
 
-        String destination = "/topic/conv." + conversationId + "/call";
         try {
             // Don't send incoming_call to the caller themselves - they already know they made the call
-            // Only send the SDP offer to the topic (handled separately by call signal broadcasting)
-            logger.info("Call notification prepared for conv {} by {} (type: {})", conversationId, startedBy, type);
+            logger.info("Call notification ({}) prepared for conv {} by {} (callType: {})", resolvedEventType, conversationId, startedBy, type);
         } catch (Exception ex) {
-            logger.warn("Failed to broadcast call notification in conv {}: {}", conversationId, ex.getMessage());
+            logger.warn("Failed to prepare call notification in conv {}: {}", conversationId, ex.getMessage());
         }
 
         for (String memberId : memberIds) {
@@ -347,7 +346,8 @@ public class MessageBroadcastService {
         }
     }
 
-    public void broadcastGroupCallNotification(String conversationId, String sessionId, String sfuRoomId, String startedBy, String hostId, String callerName, String callerAvatarUrl, List<String> memberIds) {
+    public void broadcastGroupCallNotification(String conversationId, String sessionId, String sfuRoomId, String startedBy, String hostId, String callType, String callerName, String callerAvatarUrl, List<String> memberIds) {
+        String resolvedCallType = (callType != null && !callType.isBlank()) ? callType : "AUDIO";
         Map<String, Object> notification = new java.util.HashMap<>(Map.of(
             "type", "incoming_group_call",
             "session_id", sessionId,
@@ -355,7 +355,8 @@ public class MessageBroadcastService {
             "conversation_id", conversationId,
             "started_by", startedBy,
             "host_id", hostId,
-            "caller_name", callerName
+            "call_type", resolvedCallType,
+            "caller_name", callerName != null ? callerName : ""
         ));
         notification.put("caller_avatar_url", callerAvatarUrl);
 

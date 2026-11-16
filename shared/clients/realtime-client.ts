@@ -192,6 +192,7 @@ export class RealtimeClientService extends BaseClient {
     sfuRoomId: string;
     startedBy: string;
     hostId: string;
+    callType?: 'AUDIO' | 'VIDEO';
     callerName: string;
     callerAvatarUrl: string | null;
     memberIds: string[];
@@ -211,6 +212,7 @@ export class RealtimeClientService extends BaseClient {
           sfu_room_id: payload.sfuRoomId,
           started_by: payload.startedBy,
           host_id: payload.hostId,
+          call_type: payload.callType || 'AUDIO',
           caller_name: payload.callerName,
           caller_avatar_url: payload.callerAvatarUrl,
           member_ids: payload.memberIds,
@@ -252,6 +254,7 @@ export class RealtimeClientService extends BaseClient {
     conversationId: string;
     startedBy: string;
     type: string;
+    eventType?: string;
     callerName: string;
     callerAvatarUrl: string | null;
     memberIds: string[];
@@ -270,6 +273,7 @@ export class RealtimeClientService extends BaseClient {
           conversation_id: payload.conversationId,
           started_by: payload.startedBy,
           type: payload.type,
+          event_type: payload.eventType || 'incoming_call',
           caller_name: payload.callerName,
           caller_avatar_url: payload.callerAvatarUrl,
           member_ids: payload.memberIds,

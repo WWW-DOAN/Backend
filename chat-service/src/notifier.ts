@@ -57,6 +57,7 @@ export async function notifyCallStarted(payload: {
   conversationId: string;
   startedBy: string;
   type: string;
+  eventType?: string;
   callerName: string;
   callerAvatarUrl: string | null;
   memberIds: string[];
@@ -70,6 +71,7 @@ export async function notifyGroupCallStarted(payload: {
   sfuRoomId: string;
   startedBy: string;
   hostId: string;
+  callType?: 'AUDIO' | 'VIDEO';
   callerName: string;
   callerAvatarUrl: string | null;
   memberIds: string[];

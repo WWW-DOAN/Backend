@@ -179,6 +179,7 @@ export class GroupCallSession {
   @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
   @Column('varchar', { length: 36, name: 'host_id' }) hostId!: string;
   @Column('varchar', { length: 64, name: 'sfu_room_id' }) sfuRoomId!: string;
+  @Column('varchar', { length: 20, name: 'type', default: 'AUDIO', nullable: true }) type?: 'AUDIO' | 'VIDEO';
   @Column('varchar', { length: 20, name: 'status', default: 'ACTIVE' }) status!: 'ACTIVE' | 'ENDED';
   @Column('datetime', { name: 'started_at' }) startedAt!: Date;
   @Column('datetime', { name: 'ended_at', nullable: true }) endedAt?: Date;

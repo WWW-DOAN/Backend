@@ -80,6 +80,16 @@ export function setupWsRoutes(server: http.Server, sfuManager: SfuManager, roomM
             break;
           }
 
+          case 'media-state': {
+            broadcastToRoom(roomId, {
+              type: 'peer-media-state',
+              peerId: message.peerId || peerId,
+              audioMuted: !!message.audioMuted,
+              videoMuted: !!message.videoMuted,
+            }, peerId);
+            break;
+          }
+
           default:
             console.warn(`[SFU-WS] Unknown message type: ${message.type}`);
         }

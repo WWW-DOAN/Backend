@@ -27,7 +27,7 @@ import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE
 
 function invalidateConversationListCache(memberIds: string[]) {
   memberIds.forEach(memberId => {
-    cacheDeletePattern(`convlist:${memberId}:*`).catch(() => {});
+    cacheDeletePattern(`convlist:${memberId}:*`).catch(() => { });
   });
 }
 
@@ -70,7 +70,7 @@ async function persistAndNotifySystemEvent(
     senderId,
     systemEventType,
     metadata,
-  }, now.toISOString()).catch(() => {});
+  }, now.toISOString()).catch(() => { });
 }
 
 // Repository getters
@@ -309,7 +309,7 @@ export async function listConversations(userId: string, page: number = 1, limit:
     .limit(limit)
     .offset(offset)
     .getMany();
-  
+
   const conversationIds = conversations.map(c => c.id);
   if (conversationIds.length === 0) {
     return {
@@ -324,12 +324,12 @@ export async function listConversations(userId: string, page: number = 1, limit:
       }
     };
   }
-  
+
   const members = await memberRepo()
     .createQueryBuilder('m')
     .where('m.conversation_id IN (:...ids)', { ids: conversationIds })
     .getMany();
-  
+
   const memberMap = new Map<string, any[]>();
   members.forEach(m => {
     if (!memberMap.has(m.conversationId)) memberMap.set(m.conversationId, []);
@@ -355,12 +355,12 @@ export async function listConversations(userId: string, page: number = 1, limit:
       }
     }
   }
-  
+
   const pinned = await pinnedRepo()
     .createQueryBuilder('p')
     .where('p.conversation_id IN (:...ids) AND p.user_id = :userId', { ids: conversationIds, userId })
     .getMany();
-  
+
   const pinnedSet = new Set(pinned.map(p => p.conversationId));
   const settingsMap = await loadSettingsMap(conversationIds);
   const lastMessageIds = conversations.map(c => c.lastMessageId).filter(Boolean) as string[];
@@ -426,12 +426,12 @@ export async function listConversations(userId: string, page: number = 1, limit:
 
 export async function getConversationById(userId: string, conversationId: string) {
   await checkMembership(userId, conversationId);
-  
+
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (!conversation) {
     throw new Error('Conversation not found');
   }
-  
+
   const members = await memberRepo().findBy({ conversationId });
   const userInfoMap = await fetchUsersInfo(members.map(m => m.userId));
   const enrichedMembers = members.map(m => ({
@@ -477,7 +477,7 @@ export async function createGroupConversation(
   description?: string
 ) {
   const uniqueMembers = [...new Set(memberIds.filter(id => id !== createdBy))];
-  
+
   if (!name?.trim()) {
     throw new Error('Group conversation requires a name');
   }
@@ -487,7 +487,7 @@ export async function createGroupConversation(
   if (uniqueMembers.length > 100) {
     throw new Error('Group conversation cannot have more than 100 members');
   }
-  
+
   const conversation = conversationRepo().create({
     id: uuid(),
     type: 'GROUP',
@@ -497,17 +497,17 @@ export async function createGroupConversation(
     description: description?.trim() || undefined
   });
   await conversationRepo().save(conversation);
-  
+
   const allMemberIds = [createdBy, ...uniqueMembers];
-  await memberRepo().save(allMemberIds.map(userId => 
-    memberRepo().create({ 
-      conversationId: conversation.id, 
+  await memberRepo().save(allMemberIds.map(userId =>
+    memberRepo().create({
+      conversationId: conversation.id,
       userId,
       role: userId === createdBy ? 'OWNER' : 'MEMBER',
       joinedAt: new Date()
     })
   ));
-  
+
   // Initialize default settings
   await settingsRepo().save(settingsRepo().create({
     conversationId: conversation.id,
@@ -536,7 +536,7 @@ export async function createGroupConversation(
       reactions: true
     }
   }));
-  
+
   const members = await memberRepo().findBy({ conversationId: conversation.id });
 
   // Eagerly seed conversation_summary for all members (visible immediately)
@@ -577,13 +577,13 @@ export async function createDirectConversation(
   if (participantId === createdBy) {
     throw new Error('Cannot create conversation with yourself');
   }
-  
+
   const directKey = buildDirectKey(createdBy, participantId);
   const existing = await conversationRepo().findOneBy({ directKey });
-  
+
   if (existing) {
     const existingMembers = await memberRepo().findBy({ conversationId: existing.id });
-    
+
     if (existingMembers.length === 0) {
       await conversationRepo().delete(existing.id);
     } else {
@@ -607,7 +607,7 @@ export async function createDirectConversation(
       };
     }
   }
-  
+
   const otherUserInfo = await fetchUserInfo(participantId);
   const title = otherUserInfo?.displayName ?? participantId;
 
@@ -619,12 +619,12 @@ export async function createDirectConversation(
     title,
   });
   await conversationRepo().save(conversation);
-  
+
   const memberIds = [createdBy, participantId];
-  
+
   for (const userId of memberIds) {
-    const memberEntity = memberRepo().create({ 
-      conversationId: conversation.id, 
+    const memberEntity = memberRepo().create({
+      conversationId: conversation.id,
       userId,
       joinedAt: new Date()
     });
@@ -635,7 +635,7 @@ export async function createDirectConversation(
       throw err;
     }
   }
-  
+
   const members = await memberRepo()
     .createQueryBuilder('m')
     .where('m.conversation_id = :convId', { convId: conversation.id })
@@ -688,13 +688,13 @@ export async function updateConversation(
       throw new Error('Bạn không có quyền thay đổi thông tin nhóm');
     }
   }
-  
+
   const updateData: any = {};
   if (name !== undefined) updateData.title = name.trim();
   if (avatarUrl !== undefined) updateData.avatarUrl = avatarUrl;
-  
+
   await conversationRepo().update(conversationId, updateData);
-  
+
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
 
   const members = await memberRepo().findBy({ conversationId });
@@ -715,7 +715,7 @@ export async function updateConversation(
 
     // Invalidate cache for all members
     invalidateConversationListCache(memberIds);
-    
+
     const updaterName = (await fetchUserInfo(userId))?.displayName ?? userId;
     const events: Array<{ type: string; metadata: Record<string, any> }> = [];
 
@@ -748,7 +748,7 @@ export async function updateConversation(
         .catch((err: any) => console.error('[updateConversation] persistAndNotifySystemEvent error:', err));
     }
   }
-  
+
   return {
     ...conversation,
     members
@@ -763,12 +763,12 @@ export async function addMembers(
   memberIds: string[]
 ) {
   const currentMember = await checkMembership(userId, conversationId);
-  
+
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (conversation?.type === 'DIRECT') {
     throw new Error('Cannot add members to direct conversation');
   }
-  
+
   const settings = await settingsRepo().findOneBy({ conversationId });
   const canAddMembers =
     currentMember.role === 'OWNER' ||
@@ -780,16 +780,16 @@ export async function addMembers(
   }
 
   const maxMembers = settings?.policies?.maxMembers || 100;
-  
+
   const existingMembers = await memberRepo().findBy({ conversationId });
   if (existingMembers.length + memberIds.length > maxMembers) {
     throw new Error(`Cannot exceed maximum of ${maxMembers} members`);
   }
-  
+
   const uniqueMembers = [...new Set(memberIds)];
   const existingMemberIds = new Set(existingMembers.map(m => m.userId));
   const newMemberIds = uniqueMembers.filter(id => !existingMemberIds.has(id));
-  
+
   if (newMemberIds.length === 0) {
     throw new Error('All users are already members');
   }
@@ -826,7 +826,7 @@ export async function addMembers(
           user_name: displayNames.get(createdRequests[0]) ?? createdRequests[0],
           invited_by: displayNames.get(userId) ?? userId,
         }
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     return {
@@ -834,8 +834,8 @@ export async function addMembers(
       message: `Đã gửi yêu cầu thêm ${newMemberIds.length} thành viên tới Trưởng/Phó nhóm để phê duyệt`,
     };
   }
-  
-  await memberRepo().save(newMemberIds.map(userId => 
+
+  await memberRepo().save(newMemberIds.map(userId =>
     memberRepo().create({ conversationId, userId, role: 'MEMBER', joinedAt: new Date() })
   ));
 
@@ -888,30 +888,30 @@ export async function removeMember(
 ) {
   const member = await memberRepo().findOneBy({ conversationId, userId });
   const targetMember = await memberRepo().findOneBy({ conversationId, userId: memberId });
-  
+
   if (!member || !targetMember) {
     throw new Error('Member not found');
   }
-  
+
   // User can remove themselves, or admin/owner can remove others
-  const canRemove = userId === memberId || 
-                   member.role === 'OWNER' || 
-                   (member.role === 'ADMIN' && targetMember.role !== 'OWNER');
-  
+  const canRemove = userId === memberId ||
+    member.role === 'OWNER' ||
+    (member.role === 'ADMIN' && targetMember.role !== 'OWNER');
+
   if (!canRemove) {
     throw new Error('You cannot remove this member');
   }
-  
+
   // Check if this is the last member
   const allMembers = await memberRepo().findBy({ conversationId });
   if (allMembers.length === 1) {
     throw new Error('Cannot remove the last member. Use disband instead.');
   }
-  
+
   await memberRepo().delete({ conversationId, userId: memberId });
 
   // Clean up summary for removed member
-  await summaryRepo().delete({ userId: memberId, conversationId }).catch(() => {});
+  await summaryRepo().delete({ userId: memberId, conversationId }).catch(() => { });
   // Invalidate cache for ALL members of the conversation
   invalidateConversationListCache(allMembers.map(m => m.userId));
 
@@ -937,18 +937,18 @@ export async function leaveConversation(
   conversationId: string
 ) {
   const member = await checkMembership(userId, conversationId);
-  
+
   const allMembers = await memberRepo().findBy({ conversationId });
   if (member.role === 'OWNER') {
     if (allMembers.length > 1) {
       throw new Error('Owner cannot leave group with other members. Transfer ownership first.');
     }
   }
-  
+
   await memberRepo().delete({ conversationId, userId });
 
   // Clean up summary for leaving member
-  await summaryRepo().delete({ userId, conversationId }).catch(() => {});
+  await summaryRepo().delete({ userId, conversationId }).catch(() => { });
   // Invalidate cache for ALL members of the conversation
   invalidateConversationListCache(allMembers.map(m => m.userId));
 
@@ -970,21 +970,21 @@ export async function transferOwnership(
   newOwnerId: string
 ) {
   await checkOwnerPermission(userId, conversationId);
-  
+
   if (userId === newOwnerId) {
     throw new Error('Cannot transfer ownership to yourself');
   }
-  
+
   const newOwner = await memberRepo().findOneBy({ conversationId, userId: newOwnerId });
   if (!newOwner) {
     throw new Error('New owner not found');
   }
-  
+
   await memberRepo().update(
     { conversationId, userId },
     { role: 'ADMIN' }
   );
-  
+
   await memberRepo().update(
     { conversationId, userId: newOwnerId },
     { role: 'OWNER' }
@@ -1015,20 +1015,20 @@ export async function updateMemberRole(
   newRole: 'ADMIN' | 'MEMBER'
 ) {
   await checkOwnerPermission(userId, conversationId);
-  
+
   if (userId === memberId) {
     throw new Error('Cannot change your own role');
   }
-  
+
   const targetMember = await memberRepo().findOneBy({ conversationId, userId: memberId });
   if (!targetMember) {
     throw new Error('Member not found');
   }
-  
+
   if (targetMember.role === 'OWNER') {
     throw new Error('Cannot change owner role');
   }
-  
+
   await memberRepo().update({ conversationId, userId: memberId }, { role: newRole });
 
   const updatedMember = await memberRepo().findOneBy({ conversationId, userId: memberId });
@@ -1059,18 +1059,18 @@ export async function updateUserSettings(
   isMuted?: boolean
 ) {
   const member = await checkMembership(userId, conversationId);
-  
+
   const updateData: any = {};
   if (nickname !== undefined) updateData.nickname = nickname?.trim();
   if (isMuted !== undefined) updateData.isMuted = isMuted;
-  
+
   await memberRepo().update({ conversationId, userId }, updateData);
-  
+
   // Invalidate cache so muted/nickname reflects immediately
   invalidateConversationListCache([userId]);
-  
+
   const updatedMember = await memberRepo().findOneBy({ conversationId, userId });
-  
+
   return updatedMember;
 }
 
@@ -1084,30 +1084,30 @@ export async function sendInvites(
   expiresInHours: number = 24
 ) {
   await checkAdminPermission(userId, conversationId);
-  
+
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (conversation?.type === 'DIRECT') {
     throw new Error('Cannot invite to direct conversation');
   }
-  
+
   const existingMembers = await memberRepo().findBy({ conversationId });
   const existingMemberIds = new Set(existingMembers.map(m => m.userId));
-  
+
   const uniqueUserIds = [...new Set(userIds)];
   const validUserIds = uniqueUserIds.filter(id => !existingMemberIds.has(id));
-  
+
   if (validUserIds.length === 0) {
     throw new Error('All users are already members');
   }
-  
+
   if (validUserIds.length > 50) {
     throw new Error('Cannot invite more than 50 users at once');
   }
-  
+
   const expiresAt = new Date();
   expiresAt.setHours(expiresAt.getHours() + expiresInHours);
-  
-  const invites = validUserIds.map(targetUserId => 
+
+  const invites = validUserIds.map(targetUserId =>
     inviteRepo().create({
       id: uuid(),
       conversationId,
@@ -1117,9 +1117,9 @@ export async function sendInvites(
       expiresAt
     })
   );
-  
+
   await inviteRepo().save(invites);
-  
+
   return {
     message: `Sent ${invites.length} invites successfully`,
     invites: invites.map(inv => ({ id: inv.id, userId: inv.userId }))
@@ -1133,24 +1133,24 @@ export async function getPendingInvites(
   status?: string
 ) {
   const offset = (page - 1) * limit;
-  
+
   const qb = inviteRepo()
     .createQueryBuilder('i')
     .leftJoin(Conversation, 'c', 'c.id = i.conversation_id')
     .leftJoin(ConversationMember, 'm', 'm.conversation_id = i.conversation_id AND m.user_id = :userId', { userId })
     .where('i.user_id = :userId', { userId });
-  
+
   if (status) {
     qb.andWhere('i.status = :status', { status });
   }
-  
+
   const invites = await qb
     .select(['i.*', 'c.title', 'c.type', 'c.avatar_url'])
     .orderBy('i.created_at', 'DESC')
     .limit(limit)
     .offset(offset)
     .getRawMany();
-  
+
   return {
     data: invites,
     meta: {
@@ -1170,25 +1170,25 @@ export async function acceptInvite(
   inviteId: string
 ) {
   const invite = await inviteRepo().findOneBy({ id: inviteId, conversationId, userId });
-  
+
   if (!invite) {
     throw new Error('Invite not found');
   }
-  
+
   if (invite.status !== 'PENDING') {
     throw new Error('Invite is no longer pending');
   }
-  
+
   if (invite.expiresAt < new Date()) {
     throw new Error('Invite has expired');
   }
-  
+
   // Check if user is already a member
   const existingMember = await memberRepo().findOneBy({ conversationId, userId });
   if (existingMember) {
     throw new Error('You are already a member of this conversation');
   }
-  
+
   // Add user as member
   await memberRepo().save(memberRepo().create({
     conversationId,
@@ -1221,13 +1221,13 @@ export async function acceptInvite(
       title: conversation.title,
     }).catch((err: any) => console.error('[acceptInvite] notifyNewConversation error:', err));
   }
-  
+
   // Update invite status
-  await inviteRepo().update(inviteId, { 
-    status: 'ACCEPTED', 
-    respondedAt: new Date() 
+  await inviteRepo().update(inviteId, {
+    status: 'ACCEPTED',
+    respondedAt: new Date()
   });
-  
+
   return { message: 'Invite accepted successfully' };
 }
 
@@ -1237,20 +1237,20 @@ export async function rejectInvite(
   inviteId: string
 ) {
   const invite = await inviteRepo().findOneBy({ id: inviteId, conversationId, userId });
-  
+
   if (!invite) {
     throw new Error('Invite not found');
   }
-  
+
   if (invite.status !== 'PENDING') {
     throw new Error('Invite is no longer pending');
   }
-  
-  await inviteRepo().update(inviteId, { 
-    status: 'REJECTED', 
-    respondedAt: new Date() 
+
+  await inviteRepo().update(inviteId, {
+    status: 'REJECTED',
+    respondedAt: new Date()
   });
-  
+
   return { message: 'Invite rejected' };
 }
 
@@ -1260,106 +1260,27 @@ export async function cancelInvite(
   inviteId: string
 ) {
   await checkAdminPermission(userId, conversationId);
-  
+
   const invite = await inviteRepo().findOneBy({ id: inviteId, conversationId });
-  
+
   if (!invite) {
     throw new Error('Invite not found');
   }
-  
+
   if (invite.status !== 'PENDING') {
     throw new Error('Cannot cancel non-pending invite');
   }
-  
+
   if (invite.invitedBy !== userId) {
     throw new Error('Only the inviter can cancel this invite');
   }
-  
+
   await inviteRepo().update(inviteId, { status: 'CANCELLED' });
-  
+
   return { message: 'Invite cancelled' };
 }
 
 // 4. Quản lý Poll (Bình chọn)
-
-function emitPollRealtimeEvent(
-  conversationId: string,
-  userId: string,
-  eventType: 'POLL_CREATED' | 'POLL_UPDATED',
-  pollId: string,
-  action: string
-) {
-  notifySystemEvent(
-    {
-      messageId: uuid(),
-      conversationId,
-      senderId: userId,
-      systemEventType: eventType,
-      metadata: { poll_id: pollId, action },
-    },
-    new Date().toISOString()
-  ).catch((err) => console.warn('[emitPollRealtimeEvent] error:', err));
-}
-
-async function enrichPolls(polls: ConversationPoll[], viewerUserId: string) {
-  if (polls.length === 0) return [];
-
-  const pollIds = polls.map((p) => p.id);
-  const votes = await voteRepo()
-    .createQueryBuilder('v')
-    .where('v.poll_id IN (:...ids)', { ids: pollIds })
-    .getMany();
-
-  const userIds = new Set<string>();
-  polls.forEach((p) => userIds.add(p.createdBy));
-  votes.forEach((v) => userIds.add(v.userId));
-  const usersInfo = await fetchUsersInfo(Array.from(userIds));
-
-  const voteMap = new Map<string, PollVote[]>();
-  votes.forEach((vote) => {
-    if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
-    voteMap.get(vote.pollId)!.push(vote);
-  });
-
-  return polls.map((poll) => {
-    const pollVotes = voteMap.get(poll.id) || [];
-    const creator = usersInfo.get(poll.createdBy);
-    const totalVoteSelections = poll.options.reduce((sum, o) => sum + (o.votes || 0), 0);
-
-    const votersByOption: Record<
-      string,
-      Array<{ userId: string; displayName: string; avatarUrl: string | null }>
-    > = {};
-
-    if (!poll.isAnonymous) {
-      poll.options.forEach((opt) => {
-        votersByOption[opt.id] = [];
-      });
-      pollVotes.forEach((v) => {
-        const info = usersInfo.get(v.userId);
-        const voterEntry = {
-          userId: v.userId,
-          displayName: info?.displayName || info?.username || 'Thành viên',
-          avatarUrl: info?.avatarUrl || null,
-        };
-        (v.optionIds || []).forEach((optId) => {
-          if (!votersByOption[optId]) votersByOption[optId] = [];
-          votersByOption[optId].push(voterEntry);
-        });
-      });
-    }
-
-    return {
-      ...poll,
-      createdByName: creator?.displayName || creator?.username || 'Thành viên',
-      createdByAvatar: creator?.avatarUrl || null,
-      totalVoters: pollVotes.length,
-      totalVotes: totalVoteSelections || pollVotes.length,
-      userVote: pollVotes.find((v) => v.userId === viewerUserId) || null,
-      votersByOption,
-    };
-  });
-}
 
 export async function createPoll(
   userId: string,
@@ -1378,31 +1299,30 @@ export async function createPoll(
       }
     }
   }
-  
+
   const { question, options, allow_multiple, allow_add_option, is_anonymous, expires_in_hours } = pollData;
-  
+
   if (!question?.trim()) {
     throw new Error('Poll question is required');
   }
-  
+
   if (!Array.isArray(options) || options.length < 2 || options.length > 20) {
     throw new Error('Poll must have between 2 and 20 options');
   }
-  
+
   const pollOptions: PollOption[] = options.map((label: string) => ({
     id: uuid(),
     label: label.trim(),
     votes: 0,
     createdAt: new Date()
   }));
-  
+
   let expiresAt: Date | undefined;
-  const hours = Number(expires_in_hours);
-  if (Number.isFinite(hours) && hours > 0) {
+  if (expires_in_hours) {
     expiresAt = new Date();
-    expiresAt.setTime(expiresAt.getTime() + hours * 3600 * 1000);
+    expiresAt.setHours(expiresAt.getHours() + expires_in_hours);
   }
-  
+
   const poll = pollRepo().create({
     id: uuid(),
     conversationId,
@@ -1414,13 +1334,10 @@ export async function createPoll(
     isAnonymous: is_anonymous || false,
     expiresAt
   });
-  
+
   await pollRepo().save(poll);
 
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_CREATED', poll.id, 'create');
-
-  const [enriched] = await enrichPolls([poll], userId);
-  return enriched;
+  return poll;
 }
 
 export async function listPolls(
@@ -1431,17 +1348,17 @@ export async function listPolls(
   limit: number = 20
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const offset = (page - 1) * limit;
-  
+
   const qb = pollRepo()
     .createQueryBuilder('p')
     .where('p.conversation_id = :conversationId', { conversationId });
-  
+
   if (status) {
     qb.andWhere('p.status = :status', { status });
   }
-  
+
   const polls = await qb
     .orderBy('p.created_at', 'DESC')
     .limit(limit)
@@ -1462,10 +1379,28 @@ export async function listPolls(
     };
   }
 
-  const enriched = await enrichPolls(polls, userId);
+  // Get vote counts for each poll
+  const pollIds = polls.map((p) => p.id);
+  const votes =
+    pollIds.length > 0
+      ? await voteRepo()
+        .createQueryBuilder('v')
+        .where('v.poll_id IN (:...ids)', { ids: pollIds })
+        .getMany()
+      : [];
+
+  const voteMap = new Map<string, any[]>();
+  votes.forEach(vote => {
+    if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
+    voteMap.get(vote.pollId)!.push(vote);
+  });
 
   return {
-    data: enriched,
+    data: polls.map(poll => ({
+      ...poll,
+      totalVotes: voteMap.get(poll.id)?.length || 0,
+      userVote: voteMap.get(poll.id)?.find(v => v.userId === userId)
+    })),
     meta: {
       total: polls.length,
       page,
@@ -1483,33 +1418,20 @@ export async function getPollDetails(
   pollId: string
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
-  const [enriched] = await enrichPolls([poll], userId);
-  return enriched;
-}
 
-async function syncPollOptionCounts(pollId: string, options: PollOption[]): Promise<PollOption[]> {
   const votes = await voteRepo().findBy({ pollId });
-  const voteCounts = new Map<string, number>();
+  const userVote = votes.find(v => v.userId === userId);
 
-  votes.forEach((vote) => {
-    (vote.optionIds || []).forEach((optionId) => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-
-  const updatedOptions = options.map((option) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0,
-  }));
-
-  await pollRepo().update(pollId, { options: updatedOptions });
-  return updatedOptions;
+  return {
+    ...poll,
+    totalVotes: votes.length,
+    userVote
+  };
 }
 
 export async function updatePoll(
@@ -1522,23 +1444,24 @@ export async function updatePoll(
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
+
   if (poll.createdBy !== userId) {
     throw new Error('Only the poll creator can edit it');
   }
-  
+
   if (poll.status !== 'OPEN') {
     throw new Error('Cannot edit closed poll');
   }
-  
+
   const { question, allow_multiple, allow_add_option, expires_at, edited_option_labels } = updateData;
-  
+
   const updates: any = {};
   if (question !== undefined) updates.question = question.trim();
   if (allow_multiple !== undefined) updates.allowMultiple = allow_multiple;
   if (allow_add_option !== undefined) updates.allowAddOption = allow_add_option;
   if (expires_at !== undefined) updates.expiresAt = new Date(expires_at);
-  
+
+  // Update option labels if provided
   if (edited_option_labels && Array.isArray(edited_option_labels)) {
     const updatedOptions = poll.options.map((option: PollOption) => {
       const edit = edited_option_labels.find((e: any) => e.id === option.id);
@@ -1549,13 +1472,12 @@ export async function updatePoll(
     });
     updates.options = updatedOptions;
   }
-  
-  await pollRepo().update(pollId, updates);
-  
-  const updatedPoll = await pollRepo().findOneBy({ id: pollId });
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'edit');
 
-  return updatedPoll ? (await enrichPolls([updatedPoll], userId))[0] : null;
+  await pollRepo().update(pollId, updates);
+
+  const updatedPoll = await pollRepo().findOneBy({ id: pollId });
+
+  return updatedPoll;
 }
 
 export async function votePoll(
@@ -1564,53 +1486,64 @@ export async function votePoll(
   pollId: string,
   optionIds: string[]
 ) {
-  await checkMembership(userId, conversationId);
-
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
+
   if (poll.status !== 'OPEN') {
     throw new Error('Poll is closed');
   }
-  
+
   if (poll.expiresAt && poll.expiresAt < new Date()) {
     throw new Error('Poll has expired');
   }
-  
+
+  // Validate option IDs
   const validOptionIds = poll.options.map((o: PollOption) => o.id);
   const invalidOptionIds = optionIds.filter(id => !validOptionIds.includes(id));
-  
+
   if (invalidOptionIds.length > 0) {
     throw new Error('Invalid option IDs');
   }
-  
+
   if (!poll.allowMultiple && optionIds.length > 1) {
     throw new Error('This poll does not allow multiple selections');
   }
-  
+
   if (poll.allowMultiple && optionIds.length > 20) {
     throw new Error('Cannot select more than 20 options');
   }
-  
+
+  // Remove existing vote
   await voteRepo().delete({ pollId, userId });
-  
+
+  // Add new vote
   await voteRepo().save(voteRepo().create({
     id: uuid(),
     pollId,
     userId,
     optionIds
   }));
-  
-  await syncPollOptionCounts(pollId, poll.options);
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'vote');
 
-  const updated = await pollRepo().findOneBy({ id: pollId });
-  return {
-    message: 'Vote recorded successfully',
-    poll: updated ? (await enrichPolls([updated], userId))[0] : null,
-  };
+  // Update option vote counts
+  const votes = await voteRepo().findBy({ pollId });
+  const voteCounts = new Map<string, number>();
+
+  votes.forEach(vote => {
+    vote.optionIds.forEach(optionId => {
+      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
+    });
+  });
+
+  const updatedOptions = poll.options.map((option: PollOption) => ({
+    ...option,
+    votes: voteCounts.get(option.id) || 0
+  }));
+
+  await pollRepo().update(pollId, { options: updatedOptions });
+
+  return { message: 'Vote recorded successfully' };
 }
 
 export async function withdrawVote(
@@ -1618,20 +1551,33 @@ export async function withdrawVote(
   conversationId: string,
   pollId: string
 ) {
-  await checkMembership(userId, conversationId);
-
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
+
   if (poll.status !== 'OPEN') {
     throw new Error('Cannot withdraw vote from closed poll');
   }
-  
+
   await voteRepo().delete({ pollId, userId });
-  await syncPollOptionCounts(pollId, poll.options);
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'withdraw');
+
+  // Update option vote counts
+  const votes = await voteRepo().findBy({ pollId });
+  const voteCounts = new Map<string, number>();
+
+  votes.forEach(vote => {
+    vote.optionIds.forEach(optionId => {
+      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
+    });
+  });
+
+  const updatedOptions = poll.options.map((option: PollOption) => ({
+    ...option,
+    votes: voteCounts.get(option.id) || 0
+  }));
+
+  await pollRepo().update(pollId, { options: updatedOptions });
 
   return { message: 'Vote withdrawn successfully' };
 }
@@ -1642,51 +1588,37 @@ export async function addPollOption(
   pollId: string,
   label: string
 ) {
-  await checkMembership(userId, conversationId);
-
   const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
-  if (!poll.allowAddOption && poll.createdBy !== userId) {
-    throw new Error('Bình chọn này không cho phép thành viên thêm phương án mới');
+
+  if (poll.createdBy !== userId) {
+    throw new Error('Only the poll creator can add options');
   }
-  
+
+  if (!poll.allowAddOption) {
+    throw new Error('This poll does not allow adding options');
+  }
+
   if (poll.status !== 'OPEN') {
     throw new Error('Cannot add options to closed poll');
   }
 
-  if (poll.expiresAt && poll.expiresAt < new Date()) {
-    throw new Error('Poll has expired');
-  }
-  
   if (poll.options.length >= 20) {
     throw new Error('Poll cannot have more than 20 options');
   }
 
-  const trimmedLabel = (label || '').trim();
-  if (!trimmedLabel) {
-    throw new Error('Option label is required');
-  }
-  if (trimmedLabel.length > 150) {
-    throw new Error('Option label must be 150 characters or less');
-  }
-  if (poll.options.some((o: PollOption) => o.label.trim().toLowerCase() === trimmedLabel.toLowerCase())) {
-    throw new Error('Phương án này đã tồn tại');
-  }
-  
   const newOption: PollOption = {
     id: uuid(),
-    label: trimmedLabel,
+    label: label.trim(),
     votes: 0,
     createdAt: new Date()
   };
-  
+
   const updatedOptions = [...poll.options, newOption];
   await pollRepo().update(pollId, { options: updatedOptions });
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'add_option');
-  
+
   return { message: 'Option added successfully', option: newOption };
 }
 
@@ -1700,28 +1632,27 @@ export async function removePollOption(
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
+
   if (poll.createdBy !== userId) {
     throw new Error('Only the poll creator can remove options');
   }
-  
+
   if (poll.status !== 'OPEN') {
     throw new Error('Cannot remove options from closed poll');
   }
-  
+
   const option = poll.options.find((o: PollOption) => o.id === optionId);
   if (!option) {
     throw new Error('Option not found');
   }
-  
+
   if (option.votes > 0) {
     throw new Error('Cannot remove option that has votes');
   }
-  
+
   const updatedOptions = poll.options.filter((o: PollOption) => o.id !== optionId);
   await pollRepo().update(pollId, { options: updatedOptions });
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'remove_option');
-  
+
   return { message: 'Option removed successfully' };
 }
 
@@ -1734,29 +1665,29 @@ export async function closePoll(
   if (!poll) {
     throw new Error('Poll not found');
   }
-  
+
   const member = await checkMembership(userId, conversationId);
-  const canClose = poll.createdBy === userId || 
-                  member.role === 'OWNER' || 
-                  member.role === 'ADMIN';
-  
+  const canClose = poll.createdBy === userId ||
+    member.role === 'OWNER' ||
+    member.role === 'ADMIN';
+
   if (!canClose) {
     throw new Error('You do not have permission to close this poll');
   }
-  
+
   if (poll.status !== 'OPEN') {
     throw new Error('Poll is already closed');
   }
-  
-  await pollRepo().update(pollId, { 
-    status: 'CLOSED', 
-    closedAt: new Date(), 
-    closedBy: userId 
+
+  await pollRepo().update(pollId, {
+    status: 'CLOSED',
+    closedAt: new Date(),
+    closedBy: userId
   });
-  
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'close');
+
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
-  return updatedPoll ? (await enrichPolls([updatedPoll], userId))[0] : null;
+
+  return updatedPoll;
 }
 
 export async function deletePoll(
@@ -1770,9 +1701,9 @@ export async function deletePoll(
   }
 
   const member = await checkMembership(userId, conversationId);
-  const canDelete = poll.createdBy === userId || 
-                    member.role === 'OWNER' || 
-                    member.role === 'ADMIN';
+  const canDelete = poll.createdBy === userId ||
+    member.role === 'OWNER' ||
+    member.role === 'ADMIN';
 
   if (!canDelete) {
     throw new Error('You do not have permission to delete this poll');
@@ -1780,7 +1711,6 @@ export async function deletePoll(
 
   await voteRepo().delete({ pollId });
   await pollRepo().delete({ id: pollId });
-  emitPollRealtimeEvent(conversationId, userId, 'POLL_UPDATED', pollId, 'delete');
 
   return { success: true, message: 'Poll deleted successfully' };
 }
@@ -1793,7 +1723,7 @@ export async function getIceServers() {
       { urls: 'stun:stun.l.google.com:19302' },
       { urls: 'stun:stun1.l.google.com:19302' },
       {
-        urls: process.env.TURN_URL || 'turn:coturn:3478',
+        urls: process.env.TURN_URL || 'turn:localhost:3478',
         username: process.env.TURN_USERNAME || 'zalo',
         credential: process.env.TURN_CREDENTIAL || 'zalosecret',
       },
@@ -1854,7 +1784,7 @@ export async function startCall(
     callerName: callerInfo?.displayName ?? userId,
     callerAvatarUrl: callerInfo?.avatarUrl ?? null,
     memberIds: (await memberRepo().findBy({ conversationId })).map(m => m.userId),
-  }).catch(() => {});
+  }).catch(() => { });
 
   return call;
 }
@@ -1899,13 +1829,26 @@ export async function rejectCall(
     await callRepo().save(call);
   }
 
+  const memberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
+  notifyCallStarted({
+    callId,
+    conversationId,
+    startedBy: userId,
+    type: call.type,
+    eventType: 'call_rejected',
+    callerName: '',
+    callerAvatarUrl: null,
+    memberIds,
+  }).catch(() => {});
+
   return { message: 'Call rejected' };
 }
 
 // Group Call (SFU-based)
 export async function createGroupCallSession(
   userId: string,
-  conversationId: string
+  conversationId: string,
+  type: 'AUDIO' | 'VIDEO' = 'AUDIO'
 ) {
   await checkMembership(userId, conversationId);
 
@@ -1949,6 +1892,7 @@ export async function createGroupCallSession(
     conversationId,
     hostId: userId,
     sfuRoomId,
+    type,
     status: 'ACTIVE',
     startedAt: now,
   });
@@ -1958,10 +1902,10 @@ export async function createGroupCallSession(
     id: uuid(),
     sessionId,
     userId,
-    sfuPeerId: `${userId}_${sessionId}`,
+    sfuPeerId: userId,
     joinedAt: now,
     isAudioEnabled: true,
-    isVideoEnabled: true,
+    isVideoEnabled: type === 'VIDEO',
   });
   await groupParticipantRepo().save(participant);
 
@@ -1974,10 +1918,11 @@ export async function createGroupCallSession(
     sfuRoomId,
     startedBy: userId,
     hostId: userId,
+    callType: type,
     callerName: callerInfo?.displayName ?? userId,
     callerAvatarUrl: callerInfo?.avatarUrl ?? null,
     memberIds: allMemberIds,
-  }).catch(() => {});
+  }).catch(() => { });
 
   return { session, participant };
 }
@@ -1993,12 +1938,14 @@ export async function joinGroupCallSession(
   if (!session) throw new Error('Group call session not found');
   if (session.status !== 'ACTIVE') throw new Error('Group call is not active');
 
+  const isVideo = (session.type || 'AUDIO') === 'VIDEO';
   const existing = await groupParticipantRepo().findOneBy({ sessionId, userId });
   if (existing) {
     if (existing.leftAt) {
       existing.leftAt = null as any;
-      await groupParticipantRepo().save(existing);
     }
+    existing.sfuPeerId = userId;
+    await groupParticipantRepo().save(existing);
     return { session, participant: existing };
   }
 
@@ -2006,10 +1953,10 @@ export async function joinGroupCallSession(
     id: uuid(),
     sessionId,
     userId,
-    sfuPeerId: `${userId}_${sessionId}`,
+    sfuPeerId: userId,
     joinedAt: new Date(),
     isAudioEnabled: true,
-    isVideoEnabled: true,
+    isVideoEnabled: isVideo,
   });
   await groupParticipantRepo().save(participant);
 
@@ -2054,8 +2001,8 @@ export async function endGroupCallSession(
   if (!session) throw new Error('Group call session not found');
 
   const isHost = session.hostId === userId;
-  const isAdmin = (await checkMembership(userId, conversationId)).role === 'OWNER' || 
-                  (await checkMembership(userId, conversationId)).role === 'ADMIN';
+  const isAdmin = (await checkMembership(userId, conversationId)).role === 'OWNER' ||
+    (await checkMembership(userId, conversationId)).role === 'ADMIN';
 
   if (!isHost && !isAdmin) {
     throw new Error('Only the host or admin can end the group call');
@@ -2102,9 +2049,9 @@ export async function getCallHistory(
   limit: number = 20
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const offset = (page - 1) * limit;
-  
+
   const calls = await callRepo()
     .createQueryBuilder('c')
     .where('c.conversation_id = :conversationId', { conversationId })
@@ -2112,7 +2059,7 @@ export async function getCallHistory(
     .limit(limit)
     .offset(offset)
     .getMany();
-  
+
   return {
     data: calls,
     meta: {
@@ -2131,17 +2078,17 @@ export async function getCallState(
   conversationId: string
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const activeCall = await callRepo()
     .createQueryBuilder('c')
     .where('c.conversation_id = :conversationId', { conversationId })
     .andWhere('c.status = :status', { status: 'ONGOING' })
     .getOne();
-  
+
   if (!activeCall) {
     throw new Error('No active call found');
   }
-  
+
   return activeCall;
 }
 
@@ -2155,13 +2102,13 @@ export async function endCall(
   if (!call) {
     throw new Error('Call not found');
   }
-  
+
   if (call.status !== 'ONGOING') {
     throw new Error('Call is not ongoing');
   }
-  
+
   await checkMembership(userId, conversationId);
-  
+
   const endedAt = new Date();
   const durationSeconds = Math.floor((endedAt.getTime() - call.startedAt.getTime()) / 1000);
   await callRepo().update(callId, {
@@ -2171,7 +2118,7 @@ export async function endCall(
     endReason: reason,
     durationSeconds: durationSeconds,
   });
-  
+
   const callerDisplayNames = await resolveDisplayNames([call.startedBy]);
   const callerName = callerDisplayNames.get(call.startedBy) || 'Unknown';
   persistAndNotifySystemEvent(
@@ -2188,9 +2135,21 @@ export async function endCall(
       callerName,
     }
   );
-  
+
+  const memberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
+  notifyCallStarted({
+    callId,
+    conversationId,
+    startedBy: userId,
+    type: call.type,
+    eventType: 'call_ended',
+    callerName,
+    callerAvatarUrl: null,
+    memberIds,
+  }).catch(() => {});
+
   const updatedCall = await callRepo().findOneBy({ id: callId });
-  
+
   return updatedCall;
 }
 
@@ -2201,15 +2160,15 @@ export async function markAsRead(
   conversationId: string
 ) {
   const member = await checkMembership(userId, conversationId);
-  
-  await memberRepo().update({ conversationId, userId }, { 
-    lastReadAt: new Date() 
+
+  await memberRepo().update({ conversationId, userId }, {
+    lastReadAt: new Date()
   });
-  
+
   await summaryRepo().update({ userId, conversationId }, { unreadCount: 0 });
-  
+
   cacheDeletePattern(`convlist:${userId}:*`);
-  
+
   return { message: 'Conversation marked as read' };
 }
 
@@ -2218,12 +2177,12 @@ export async function pinConversation(
   conversationId: string
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const existing = await pinnedRepo().findOneBy({ userId, conversationId });
   if (existing) {
     throw new Error('Conversation is already pinned');
   }
-  
+
   await pinnedRepo().save(pinnedRepo().create({
     userId,
     conversationId,
@@ -2232,7 +2191,7 @@ export async function pinConversation(
 
   // Invalidate cache so pinned status reflects immediately
   invalidateConversationListCache([userId]);
-  
+
   return { message: 'Conversation pinned' };
 }
 
@@ -2241,17 +2200,17 @@ export async function unpinConversation(
   conversationId: string
 ) {
   await checkMembership(userId, conversationId);
-  
+
   const existing = await pinnedRepo().findOneBy({ userId, conversationId });
   if (!existing) {
     throw new Error('Conversation is not pinned');
   }
-  
+
   await pinnedRepo().delete({ userId, conversationId });
 
   // Invalidate cache so unpinned status reflects immediately
   invalidateConversationListCache([userId]);
-  
+
   return { message: 'Conversation unpinned' };
 }
 
@@ -2390,7 +2349,7 @@ async function addMemberFromJoinRequest(
     createdBy: actorId,
     memberIds: [targetUserId],
     title: conversation.title,
-  }).catch(() => {});
+  }).catch(() => { });
 
   const names = await resolveDisplayNames([targetUserId]);
   persistAndNotifySystemEvent(
@@ -2401,7 +2360,7 @@ async function addMemberFromJoinRequest(
       added_by_name: (await fetchUserInfo(actorId))?.displayName ?? actorId,
       added_members: [{ full_name: names.get(targetUserId) ?? targetUserId }],
     }
-  ).catch(() => {});
+  ).catch(() => { });
 }
 
 /** Duyệt một yêu cầu tham gia nhóm. */
@@ -2453,7 +2412,7 @@ export async function disbandGroup(
   conversationId: string
 ) {
   await checkOwnerPermission(userId, conversationId);
-  
+
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (conversation?.type === 'DIRECT') {
     throw new Error('Cannot disband direct conversation');
@@ -2477,10 +2436,10 @@ export async function disbandGroup(
 
   // Remove all members
   await memberRepo().delete({ conversationId });
-  
+
   // Delete conversation
   await conversationRepo().delete({ id: conversationId });
-  
+
   return { message: 'Group disbanded successfully' };
 }
 
@@ -2574,7 +2533,7 @@ export async function joinGroupByInviteCode(userId: string, inviteCode: string) 
           user_id: userId,
           user_name: (await fetchUserInfo(userId))?.displayName ?? userId,
         }
-      ).catch(() => {});
+      ).catch(() => { });
     }
 
     return {
@@ -2699,7 +2658,7 @@ export async function getLinkPreview(rawUrl: string): Promise<LinkPreviewData> {
     if (image && !image.startsWith('http://') && !image.startsWith('https://')) {
       try {
         image = new URL(image, targetUrl).href;
-      } catch {}
+      } catch { }
     }
 
     let siteName = getMeta('site_name') || hostname;

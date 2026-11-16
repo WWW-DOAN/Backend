@@ -156,6 +156,9 @@ export function setupApiRoutes(sfuManager: SfuManager, roomManager: RoomManager)
       if (!consumer) return res.status(404).json({ error: 'Consumer not found' });
 
       await consumer.resume();
+      if (consumer.kind === 'video') {
+        await consumer.requestKeyFrame().catch(() => {});
+      }
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({ error: err.message });

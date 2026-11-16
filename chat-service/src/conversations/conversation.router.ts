@@ -815,13 +815,16 @@ router.post('/:conversationId/group-calls',
   authenticate,
   [
     param('conversationId').isUUID(),
+    body('type').optional().isIn(['AUDIO', 'VIDEO']),
   ],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
+      const callType = req.body?.type === 'VIDEO' ? 'VIDEO' : 'AUDIO';
       const result = await conversationService.createGroupCallSession(
         req.userId!,
-        req.params.conversationId
+        req.params.conversationId,
+        callType
       );
       res.status(201).json(result);
     } catch (e: any) {
