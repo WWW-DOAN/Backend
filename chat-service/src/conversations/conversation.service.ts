@@ -1839,7 +1839,7 @@ export async function rejectCall(
     callerName: '',
     callerAvatarUrl: null,
     memberIds,
-  }).catch(() => {});
+  }).catch(() => { });
 
   return { message: 'Call rejected' };
 }
@@ -2146,7 +2146,7 @@ export async function endCall(
     callerName,
     callerAvatarUrl: null,
     memberIds,
-  }).catch(() => {});
+  }).catch(() => { });
 
   const updatedCall = await callRepo().findOneBy({ id: callId });
 
