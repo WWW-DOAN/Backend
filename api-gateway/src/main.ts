@@ -260,7 +260,7 @@ app.get('/api/messages/:messageId/reactions', authenticate, (req, res) => proxy(
 app.get('/api/messages/conversation/:conversationId/reactions', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/conversation/${req.params.conversationId}/reactions`, true));
 app.post('/api/messages/:conversationId/:createdAt/:messageId/reactions', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/reactions`, true));
 app.delete('/api/messages/:conversationId/:createdAt/:messageId/reactions', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/reactions`, true));
-app.get('/api/v1/messages/lookup/:messageId', (req, res) => proxy(req, res, `${config.services.chat}/messages/v1/messages/lookup/${req.params.messageId}`));
+app.get('/api/v1/messages/lookup/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/v1/messages/lookup/${req.params.messageId}`, true));
 
 // AI Chatbot routes (protected)
 app.get('/api/chatbot/conversations', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations`, true));

@@ -710,9 +710,12 @@ export async function editMessage(
   };
 }
 
-export async function lookupMessageById(messageId: string) {
+export async function lookupMessageById(userId: string, messageId: string) {
   const message = await messageRepo().findOneBy({ id: messageId });
   if (!message) return null;
+
+  // Chỉ cho phép thành viên của cuộc trò chuyện xem tin nhắn
+  await ensureMember(userId, message.conversationId);
 
   let senderName = 'Người dùng';
   try {

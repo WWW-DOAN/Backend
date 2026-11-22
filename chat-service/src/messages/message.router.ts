@@ -287,17 +287,22 @@ router.delete(
 
 router.get(
   '/v1/messages/lookup/:messageId',
+  authenticate,
   [param('messageId').isUUID()],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
-      const data = await messageService.lookupMessageById(req.params.messageId);
+      const data = await messageService.lookupMessageById(req.userId!, req.params.messageId);
       if (!data) {
         res.status(404).json({ message: 'Message not found' });
         return;
       }
       res.json({ success: true, data });
     } catch (e: any) {
+      if (e?.message?.includes('not a member')) {
+        res.status(403).json({ message: 'Forbidden' });
+        return;
+      }
       res.status(400).json({ message: e.message });
     }
   }
