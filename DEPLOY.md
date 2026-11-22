@@ -7,7 +7,7 @@
 3. Giữ nguyên file `.env`. **Chỉ sửa 2 dòng nếu đổi tài khoản ngrok:**
    ```
    NGROK_AUTHTOKEN=<token mới>
-   NGROK_DOMAIN=<domain mới>.ngrok-free.app
+   NGROK_DOMAIN=<domain mới do ngrok cấp, vd: breezy-oblong-chip.ngrok-free.dev>
    ```
    (Lấy tại dashboard.ngrok.com → Your Authtoken / Domains. Các biến DB/JWT/AI giữ nguyên.)
 4. Chạy:
