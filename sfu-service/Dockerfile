@@ -29,7 +29,6 @@ RUN apt-get update && apt-get install -y \
   && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json* ./
-# Dùng lại node_modules đã build (mediasoup worker) để khỏi build lại ở runner
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist
 
