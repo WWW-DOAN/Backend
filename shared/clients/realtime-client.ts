@@ -186,44 +186,6 @@ export class RealtimeClientService extends BaseClient {
     }
   }
 
-  async notifyGroupCallStarted(payload: {
-    sessionId: string;
-    conversationId: string;
-    sfuRoomId: string;
-    startedBy: string;
-    hostId: string;
-    callType?: 'AUDIO' | 'VIDEO';
-    callerName: string;
-    callerAvatarUrl: string | null;
-    memberIds: string[];
-  }): Promise<void> {
-    if (!this.realtimeBaseUrl) {
-      console.log('[RealtimeClient] REALTIME_SERVICE_URL not configured, skipping');
-      return;
-    }
-    try {
-      await this.request({
-        method: 'POST',
-        path: '/api/v1/internal/calls/group/notify',
-        headers: this.headers,
-        data: {
-          session_id: payload.sessionId,
-          conversation_id: payload.conversationId,
-          sfu_room_id: payload.sfuRoomId,
-          started_by: payload.startedBy,
-          host_id: payload.hostId,
-          call_type: payload.callType || 'AUDIO',
-          caller_name: payload.callerName,
-          caller_avatar_url: payload.callerAvatarUrl,
-          member_ids: payload.memberIds,
-        },
-        timeout: 3000,
-      });
-    } catch (err: any) {
-      console.warn(`[RealtimeClient] Failed to notify group call:`, err.message);
-    }
-  }
-
   async notifySystemEvent(payload: SystemEventPayload, createdAt?: string): Promise<void> {
     if (!this.realtimeBaseUrl) {
       console.log('[RealtimeClient] REALTIME_SERVICE_URL not configured, skipping');

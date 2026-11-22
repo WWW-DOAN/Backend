@@ -64,17 +64,3 @@ export async function notifyCallStarted(payload: {
 }): Promise<void> {
   await realtimeClient.notifyCallStarted(payload);
 }
-
-export async function notifyGroupCallStarted(payload: {
-  sessionId: string;
-  conversationId: string;
-  sfuRoomId: string;
-  startedBy: string;
-  hostId: string;
-  callType?: 'AUDIO' | 'VIDEO';
-  callerName: string;
-  callerAvatarUrl: string | null;
-  memberIds: string[];
-}): Promise<void> {
-  await realtimeClient.notifyGroupCallStarted(payload);
-}

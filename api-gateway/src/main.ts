@@ -217,18 +217,6 @@ app.post('/api/conversations/:conversationId/calls/:callId/end', authenticate, (
 // 5.6 Từ chối cuộc gọi
 app.post('/api/conversations/:conversationId/calls/:callId/reject', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/calls/${req.params.callId}/reject`, true));
 
-// 5.7 Group Call (SFU-based)
-app.post('/api/conversations/:conversationId/group-calls', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/join', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/join`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/leave', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/leave`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/end', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/end`, true));
-app.get('/api/conversations/:conversationId/group-calls/active', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/active`, true));
-
-// 5.8 SFU Media (Mediasoup WebRTC)
-app.all('/api/sfu*', authenticate, (req, res) => {
-  proxy(req, res, `${config.services.sfu}${req.path}`, true);
-});
-
 // 6. Các chức năng khác
 
 // 6.1 Đánh dấu đã đọc

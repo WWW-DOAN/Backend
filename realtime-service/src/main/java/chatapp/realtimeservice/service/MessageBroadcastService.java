@@ -346,33 +346,6 @@ public class MessageBroadcastService {
         }
     }
 
-    public void broadcastGroupCallNotification(String conversationId, String sessionId, String sfuRoomId, String startedBy, String hostId, String callType, String callerName, String callerAvatarUrl, List<String> memberIds) {
-        String resolvedCallType = (callType != null && !callType.isBlank()) ? callType : "AUDIO";
-        Map<String, Object> notification = new java.util.HashMap<>(Map.of(
-            "type", "incoming_group_call",
-            "session_id", sessionId,
-            "sfu_room_id", sfuRoomId,
-            "conversation_id", conversationId,
-            "started_by", startedBy,
-            "host_id", hostId,
-            "call_type", resolvedCallType,
-            "caller_name", callerName != null ? callerName : ""
-        ));
-        notification.put("caller_avatar_url", callerAvatarUrl);
-
-        for (String memberId : memberIds) {
-            if (memberId == null || memberId.isBlank() || memberId.equals(startedBy)) continue;
-            try {
-                simpMessagingTemplate.convertAndSendToUser(
-                    memberId,
-                    "/queue/calls",
-                    notification
-                );
-            } catch (Exception ex) {
-                logger.warn("Failed to send group call notification to user {}: {}", memberId, ex.getMessage());
-            }
-        }
-    }
 }
 
 
