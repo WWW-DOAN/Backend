@@ -389,6 +389,21 @@ services:
       - "3478/udp"
       - "5349/udp"
 
+  # Public HTTPS edge cho backend khi máy chạy ở sau NAT (không cần IP public).
+  # Free tier: mỗi account có 1 dev domain cố định (vd breezy-oblong-chip.ngrok-free.dev),
+  # giữ nguyên qua các lần restart. Không cần cấu hình DNS hay port forwarding.
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    depends_on:
+      nginx:
+        condition: service_healthy
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    # --url giữ URL cố định (breezy-oblong-chip.ngrok-free.dev trong .env).
+    # Nếu bỏ --url, ngrok cấp URL ngẫu nhiên đổi mỗi lần restart.
+    command: http --url=${NGROK_DOMAIN} nginx:80
+
 volumes:
   mariadb_data:
   mariadb_chat_data:
