@@ -2039,6 +2039,18 @@ export async function getGroupCallSession(
   if (!session) return null;
 
   const participants = await groupParticipantRepo().findBy({ sessionId: session.id });
+  const activeParticipants = participants.filter((p) => !p.leftAt);
+  const isStale =
+    Date.now() - new Date(session.startedAt).getTime() > 2 * 60 * 60 * 1000 ||
+    activeParticipants.length === 0;
+
+  if (isStale) {
+    session.status = 'ENDED';
+    session.endedAt = new Date();
+    await groupSessionRepo().save(session);
+    return null;
+  }
+
   return { session, participants };
 }
 

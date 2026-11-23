@@ -389,6 +389,24 @@ services:
       - "3478/udp"
       - "5349/udp"
 
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      nginx:
+        condition: service_healthy
+
+  ngrok:
+    image: ngrok/ngrok:latest
+    restart: unless-stopped
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN}
+    command: "http --url=${NGROK_DOMAIN} nginx:80"
+    depends_on:
+      nginx:
+        condition: service_healthy
+
 volumes:
   mariadb_data:
   mariadb_chat_data:
