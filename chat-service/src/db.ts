@@ -28,7 +28,7 @@ export class ConversationMember {
   @Column('varchar', { length: 20, name: 'role', default: 'MEMBER' }) role!: 'OWNER' | 'ADMIN' | 'MEMBER';
   @Column('varchar', { length: 100, name: 'nickname', nullable: true }) nickname?: string;
   @Column('boolean', { name: 'is_muted', default: false }) isMuted!: boolean;
-  @Column('datetime', { name: 'last_read_at', nullable: true }) lastReadAt?: Date;
+  @Column('datetime', { name: 'last_read_at', nullable: true, precision: 6 }) lastReadAt?: Date;
   @Column('datetime', { name: 'joined_at', default: () => 'CURRENT_TIMESTAMP' }) joinedAt!: Date;
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
   @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;

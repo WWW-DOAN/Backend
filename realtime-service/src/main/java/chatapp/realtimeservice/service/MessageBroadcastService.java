@@ -97,11 +97,11 @@ public class MessageBroadcastService {
         }
     }
 
-    public void broadcastMessageRead(String conversationId, String userId, String messageId) {
+    public void broadcastMessageRead(String conversationId, String userId, String messageId, Long readAt) {
         String destination = "/topic/conv." + conversationId + "/read";
         try {
             simpMessagingTemplate.convertAndSend(destination,
-                    new ReadReceiptEvent(conversationId, userId, messageId));
+                    new ReadReceiptEvent(conversationId, userId, messageId, readAt));
             logger.info("Read receipt broadcast: user {} read message {} in conv {}",
                     userId, messageId, conversationId);
         } catch (Exception ex) {
@@ -164,7 +164,7 @@ public class MessageBroadcastService {
     public record TypingEvent(String conversationId, String userId, String displayName, boolean typing) {
     }
 
-    public record ReadReceiptEvent(String conversationId, String userId, String messageId) {
+    public record ReadReceiptEvent(String conversationId, String userId, String messageId, Long readAt) {
     }
 
     public void broadcastMessageDelete(String conversationId, String userId, String messageId) {
@@ -324,6 +324,10 @@ public class MessageBroadcastService {
             "caller_name", callerName != null ? callerName : ""
         ));
         notification.put("caller_avatar_url", callerAvatarUrl);
+        if ("incoming_group_call".equals(resolvedEventType)) {
+            notification.put("session_id", callId);
+            notification.put("sfu_room_id", callId);
+        }
 
         try {
             // Don't send incoming_call to the caller themselves - they already know they made the call

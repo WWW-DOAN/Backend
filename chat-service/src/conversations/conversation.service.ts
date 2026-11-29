@@ -22,6 +22,7 @@ import {
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { notifyNewConversation, notifySystemEvent, notifyCallStarted } from '../notifier';
 import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
+import { markAsRead as persistReadState } from './commands/misc.commands';
 
 function invalidateConversationListCache(memberIds: string[]) {
   memberIds.forEach(memberId => {
@@ -1955,19 +1956,10 @@ export async function endCall(
 
 export async function markAsRead(
   userId: string,
-  conversationId: string
+  conversationId: string,
+  messageId?: string,
 ) {
-  const member = await checkMembership(userId, conversationId);
-
-  await memberRepo().update({ conversationId, userId }, {
-    lastReadAt: new Date()
-  });
-
-  await summaryRepo().update({ userId, conversationId }, { unreadCount: 0 });
-
-  cacheDeletePattern(`convlist:${userId}:*`);
-
-  return { message: 'Conversation marked as read' };
+  return persistReadState(userId, conversationId, messageId);
 }
 
 export async function pinConversation(

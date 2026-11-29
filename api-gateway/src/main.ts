@@ -109,6 +109,9 @@ app.get('/api/users/:id', authenticate, (req, res) => proxy(req, res, `${config.
 // 1.1 Lấy danh sách conversations
 app.get('/api/conversations', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations`, true));
 app.get('/api/conversations/ice-servers', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/ice-servers`, true));
+app.use('/api/sfu', authenticate, (req, res) => proxy(req, res, `${config.services.sfu}/api${req.path}`, true));
+app.use('/api/conversations/:conversationId/group-calls', authenticate, (req, res) =>
+  proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls${req.path === '/' ? '' : req.path}`, true));
 app.get('/api/conversations/link-preview', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/link-preview`, true));
 
 // 1.2 Lấy conversation theo ID

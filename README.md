@@ -36,9 +36,9 @@ API và WebSocket đi qua Nginx tại `http://localhost:4321`
 MariaDB, Redis và RabbitMQ chạy trong Docker; không cần cài riêng trên máy.
 
 Cấu hình mặc định chạy đăng nhập, chat và realtime. Các dịch vụ tùy chọn dùng
-profile: `calls` (coturn), `cloudflare` (cloudflared), `ngrok` (ngrok),
-`group-calls` (SFU). Chỉ bật tunnel khi cần truy cập từ bên ngoài.
-Mã nguồn `sfu-service` hiện đã bị gỡ khỏi backend; gọi nhóm SFU chưa sử dụng được.
+profile: `calls` (coturn), `cloudflare` (cloudflared), `ngrok` (ngrok).
+Chỉ bật tunnel khi cần truy cập từ bên ngoài.
+`sfu-service` chạy mặc định cùng stack để phục vụ cuộc gọi nhóm.
 
 ### 2. Cài đặt Frontend
 
@@ -166,6 +166,28 @@ Frontend_Web/
 ### Lỗi kết nối database
 - Kiểm tra MariaDB đang chạy: `docker ps | grep mariadb`
 - Kiểm tra biến môi trường DB trong .env
+
+## Group calls
+
+`docker compose up -d --build` includes `sfu-service`. The browser uses
+`/api/conversations/:id/group-calls`, `/api/sfu/rooms`, and `/sfu/ws` through Nginx.
+Only members who joined the active session can access its media resources.
+
+For participants on other devices, set `SFU_ANNOUNCED_IP` in `Backend/.env` to
+the server IP reachable by those devices. The default `127.0.0.1` is for browsers
+on the Docker host. Publish/forward `SFU_MEDIA_PORT_MIN`–`SFU_MEDIA_PORT_MAX`
+(default `40000`–`40099`) for UDP and TCP. HTTP tunnels carry signaling; media
+still needs these reachable ports. The browser needs HTTPS or localhost for
+microphone and camera access.
+
+The SFU uses separate send/receive transports and resumes consumers after the
+browser creates them, following the [mediasoup signaling documentation](https://mediasoup.org/documentation/v3/communication-between-client-and-server/).
+
+Run `node tests/run-chat-regressions.cjs` from `Backend` with the Compose stack
+running. It uses isolated fixture users and conversations, checks read cursors,
+duplicate events, group sessions, SFU producers/consumers and access control,
+then removes its database fixtures. Frontend read-state checks run with Node 22+
+using `node --test tests/read-state.test.mjs` from `Frontend_web`.
 
 ## License
 

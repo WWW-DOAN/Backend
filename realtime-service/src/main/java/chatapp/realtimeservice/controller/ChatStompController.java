@@ -217,6 +217,7 @@ public class ChatStompController {
             return;
         }
 
-        messageBroadcastService.broadcastMessageRead(conversationId, userId, messageId);
+        Long readAt = payload.get("read_at") instanceof Number value ? value.longValue() : null;
+        messageBroadcastService.broadcastMessageRead(conversationId, userId, messageId, readAt);
     }
 }
