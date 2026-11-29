@@ -157,6 +157,8 @@ services:
       dockerfile: ./chat-service/Dockerfile
     restart: "no"
     depends_on:
+      auth-service:
+        condition: service_healthy
       mariadb-chat:
         condition: service_healthy
     environment:
@@ -206,7 +208,7 @@ services:
       # Kết nối tới realtime-service để push notification
       REALTIME_SERVICE_URL: http://realtime-service:8080
       SFU_SERVICE_URL: http://sfu-service:4000
-      INTERNAL_API_KEY: ktpm-internal-secret-key-2024
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       # Cloudinary
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
@@ -304,6 +306,7 @@ services:
       PORT: 3000
       NODE_ENV: production
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       AUTH_SERVICE_URL: http://auth-service:3001
       CHAT_SERVICE_URL: http://chat-service:3003
       CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
@@ -331,6 +334,7 @@ services:
       retries: 5
 
   sfu-service:
+    profiles: ["group-calls"]
     build:
       context: ./sfu-service
       dockerfile: Dockerfile
@@ -378,6 +382,7 @@ services:
       retries: 5
 
   coturn:
+    profiles: ["calls"]
     image: instrumentisto/coturn:latest
     restart: unless-stopped
     network_mode: host
@@ -390,6 +395,7 @@ services:
       - "5349/udp"
 
   cloudflared:
+    profiles: ["cloudflare"]
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
@@ -398,6 +404,7 @@ services:
         condition: service_healthy
 
   ngrok:
+    profiles: ["ngrok"]
     image: ngrok/ngrok:latest
     restart: unless-stopped
     environment:

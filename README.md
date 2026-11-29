@@ -23,18 +23,54 @@
 
 ```bash
 cd Backend
-cp .env.example .env
-# Chỉnh sửa .env với các giá trị phù hợp
-docker-compose up -d
+# Cấu hình Backend/.env trước khi chạy
+docker compose up -d --build --wait --wait-timeout 300
 ```
+
+`Backend/.env` cần có `MYSQL_ROOT_PASSWORD`, `DB_PASS` (cùng giá trị),
+`JWT_SECRET`, `JWT_REFRESH_SECRET`, `INTERNAL_API_KEY`. Các dịch vụ dùng chung
+`INTERNAL_API_KEY`. Cấu hình AI và Cloudinary cần thông tin nhà cung cấp tương ứng.
+
+API và WebSocket đi qua Nginx tại `http://localhost:4321`
+(`NGINX_HTTP_PORT=4321`). Kiểm tra tại `http://localhost:4321/health`.
+MariaDB, Redis và RabbitMQ chạy trong Docker; không cần cài riêng trên máy.
+
+Cấu hình mặc định chạy đăng nhập, chat và realtime. Các dịch vụ tùy chọn dùng
+profile: `calls` (coturn), `cloudflare` (cloudflared), `ngrok` (ngrok),
+`group-calls` (SFU). Chỉ bật tunnel khi cần truy cập từ bên ngoài.
+Mã nguồn `sfu-service` hiện đã bị gỡ khỏi backend; gọi nhóm SFU chưa sử dụng được.
 
 ### 2. Cài đặt Frontend
 
 ```bash
-cd Frontend_Web
-npm install
+cd ../Frontend_web
+npm ci
 npm run dev
 ```
+
+Đặt các biến sau trong `Frontend_web/.env`:
+
+```dotenv
+NEXT_PUBLIC_API_BASE_URL=http://localhost:4321
+NEXT_PUBLIC_SOCKET_URL=http://localhost:4321
+```
+
+Mở `http://localhost:3000/login`. Dữ liệu mẫu được tạo tự động và có thể đăng nhập
+bằng `nguyenvana@example.com` / `password123` hoặc
+`tranthingb@example.com` / `password123` để thử chat giữa hai tài khoản.
+
+### 3. Quản lý backend
+
+Chạy các lệnh sau trong thư mục `Backend`:
+
+```bash
+docker compose ps
+docker compose logs --tail=100 auth-service chat-service api-gateway
+docker compose stop
+docker compose up -d --wait --wait-timeout 300
+```
+
+Database được lưu trong Docker volumes và được giữ lại khi dừng container.
 
 ## Hướng dẫn sử dụng
 

@@ -10,8 +10,6 @@ import {
   ConversationPoll,
   PollVote,
   ConversationCall,
-  GroupCallSession,
-  GroupCallParticipant,
   ConversationSettings,
   UserPinnedConversation,
   GroupJoinRequest,
@@ -22,7 +20,7 @@ import {
   ConversationFeatures
 } from '../db';
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
-import { notifyNewConversation, notifySystemEvent, notifyCallStarted, notifyGroupCallStarted } from '../notifier';
+import { notifyNewConversation, notifySystemEvent, notifyCallStarted } from '../notifier';
 import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
 
 function invalidateConversationListCache(memberIds: string[]) {
@@ -82,8 +80,6 @@ const inviteRepo = () => AppDataSource.getRepository(ConversationInvite);
 const pollRepo = () => AppDataSource.getRepository(ConversationPoll);
 const voteRepo = () => AppDataSource.getRepository(PollVote);
 const callRepo = () => AppDataSource.getRepository(ConversationCall);
-const groupSessionRepo = () => AppDataSource.getRepository(GroupCallSession);
-const groupParticipantRepo = () => AppDataSource.getRepository(GroupCallParticipant);
 const settingsRepo = () => AppDataSource.getRepository(ConversationSettings);
 const pinnedRepo = () => AppDataSource.getRepository(UserPinnedConversation);
 const joinRequestRepo = () => AppDataSource.getRepository(GroupJoinRequest);
@@ -1842,216 +1838,6 @@ export async function rejectCall(
   }).catch(() => { });
 
   return { message: 'Call rejected' };
-}
-
-// Group Call (SFU-based)
-export async function createGroupCallSession(
-  userId: string,
-  conversationId: string,
-  type: 'AUDIO' | 'VIDEO' = 'AUDIO'
-) {
-  await checkMembership(userId, conversationId);
-
-  const conversation = await conversationRepo().findOneBy({ id: conversationId });
-  if (!conversation || conversation.type !== 'GROUP') {
-    throw new Error('Group calls are only available in group conversations');
-  }
-
-  const activeSession = await groupSessionRepo()
-    .createQueryBuilder('gs')
-    .where('gs.conversation_id = :conversationId', { conversationId })
-    .andWhere('gs.status = :status', { status: 'ACTIVE' })
-    .getOne();
-
-  if (activeSession) {
-    const activeParticipants = await groupParticipantRepo()
-      .createQueryBuilder('gp')
-      .where('gp.session_id = :sessionId', { sessionId: activeSession.id })
-      .andWhere('gp.left_at IS NULL')
-      .getMany();
-
-    const isStale =
-      Date.now() - new Date(activeSession.startedAt).getTime() > 2 * 60 * 60 * 1000 ||
-      activeParticipants.length === 0;
-
-    if (isStale) {
-      activeSession.status = 'ENDED';
-      activeSession.endedAt = new Date();
-      await groupSessionRepo().save(activeSession);
-    } else {
-      return await joinGroupCallSession(userId, conversationId, activeSession.id);
-    }
-  }
-
-  const sessionId = uuid();
-  const sfuRoomId = `sfu_room_${conversationId}`;
-  const now = new Date();
-
-  const session = groupSessionRepo().create({
-    id: sessionId,
-    conversationId,
-    hostId: userId,
-    sfuRoomId,
-    type,
-    status: 'ACTIVE',
-    startedAt: now,
-  });
-  await groupSessionRepo().save(session);
-
-  const participant = groupParticipantRepo().create({
-    id: uuid(),
-    sessionId,
-    userId,
-    sfuPeerId: userId,
-    joinedAt: now,
-    isAudioEnabled: true,
-    isVideoEnabled: type === 'VIDEO',
-  });
-  await groupParticipantRepo().save(participant);
-
-  const allMemberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
-
-  const callerInfo = await fetchUserInfo(userId);
-  notifyGroupCallStarted({
-    sessionId,
-    conversationId,
-    sfuRoomId,
-    startedBy: userId,
-    hostId: userId,
-    callType: type,
-    callerName: callerInfo?.displayName ?? userId,
-    callerAvatarUrl: callerInfo?.avatarUrl ?? null,
-    memberIds: allMemberIds,
-  }).catch(() => { });
-
-  return { session, participant };
-}
-
-export async function joinGroupCallSession(
-  userId: string,
-  conversationId: string,
-  sessionId: string
-) {
-  await checkMembership(userId, conversationId);
-
-  const session = await groupSessionRepo().findOneBy({ id: sessionId, conversationId });
-  if (!session) throw new Error('Group call session not found');
-  if (session.status !== 'ACTIVE') throw new Error('Group call is not active');
-
-  const isVideo = (session.type || 'AUDIO') === 'VIDEO';
-  const existing = await groupParticipantRepo().findOneBy({ sessionId, userId });
-  if (existing) {
-    if (existing.leftAt) {
-      existing.leftAt = null as any;
-    }
-    existing.sfuPeerId = userId;
-    await groupParticipantRepo().save(existing);
-    return { session, participant: existing };
-  }
-
-  const participant = groupParticipantRepo().create({
-    id: uuid(),
-    sessionId,
-    userId,
-    sfuPeerId: userId,
-    joinedAt: new Date(),
-    isAudioEnabled: true,
-    isVideoEnabled: isVideo,
-  });
-  await groupParticipantRepo().save(participant);
-
-  return { session, participant };
-}
-
-export async function leaveGroupCallSession(
-  userId: string,
-  conversationId: string,
-  sessionId: string
-) {
-  const session = await groupSessionRepo().findOneBy({ id: sessionId, conversationId });
-  if (!session) throw new Error('Group call session not found');
-
-  const participant = await groupParticipantRepo().findOneBy({ sessionId, userId });
-  if (participant) {
-    participant.leftAt = new Date();
-    await groupParticipantRepo().save(participant);
-  }
-
-  const remaining = await groupParticipantRepo()
-    .createQueryBuilder('gp')
-    .where('gp.session_id = :sessionId', { sessionId })
-    .andWhere('gp.left_at IS NULL')
-    .getMany();
-
-  if (remaining.length === 0) {
-    session.status = 'ENDED';
-    session.endedAt = new Date();
-    await groupSessionRepo().save(session);
-  }
-
-  return { message: 'Left group call' };
-}
-
-export async function endGroupCallSession(
-  userId: string,
-  conversationId: string,
-  sessionId: string
-) {
-  const session = await groupSessionRepo().findOneBy({ id: sessionId, conversationId });
-  if (!session) throw new Error('Group call session not found');
-
-  const isHost = session.hostId === userId;
-  const isAdmin = (await checkMembership(userId, conversationId)).role === 'OWNER' ||
-    (await checkMembership(userId, conversationId)).role === 'ADMIN';
-
-  if (!isHost && !isAdmin) {
-    throw new Error('Only the host or admin can end the group call');
-  }
-
-  session.status = 'ENDED';
-  session.endedAt = new Date();
-  await groupSessionRepo().save(session);
-
-  const participants = await groupParticipantRepo().findBy({ sessionId });
-  for (const p of participants) {
-    if (!p.leftAt) {
-      p.leftAt = new Date();
-      await groupParticipantRepo().save(p);
-    }
-  }
-
-  return { message: 'Group call ended' };
-}
-
-export async function getGroupCallSession(
-  userId: string,
-  conversationId: string
-) {
-  await checkMembership(userId, conversationId);
-
-  const session = await groupSessionRepo()
-    .createQueryBuilder('gs')
-    .where('gs.conversation_id = :conversationId', { conversationId })
-    .andWhere('gs.status = :status', { status: 'ACTIVE' })
-    .leftJoinAndSelect('GroupCallParticipant', 'gp', 'gp.session_id = gs.id')
-    .getOne();
-
-  if (!session) return null;
-
-  const participants = await groupParticipantRepo().findBy({ sessionId: session.id });
-  const activeParticipants = participants.filter((p) => !p.leftAt);
-  const isStale =
-    Date.now() - new Date(session.startedAt).getTime() > 2 * 60 * 60 * 1000 ||
-    activeParticipants.length === 0;
-
-  if (isStale) {
-    session.status = 'ENDED';
-    session.endedAt = new Date();
-    await groupSessionRepo().save(session);
-    return null;
-  }
-
-  return { session, participants };
 }
 
 export async function getCallHistory(
