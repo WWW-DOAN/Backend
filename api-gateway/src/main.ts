@@ -200,6 +200,9 @@ app.delete('/api/conversations/:conversationId/polls/:pollId/options/:optionId',
 // 4.9 Đóng poll
 app.post('/api/conversations/:conversationId/polls/:pollId/close', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/polls/${req.params.pollId}/close`, true));
 
+// 4.10 Xóa poll
+app.delete('/api/conversations/:conversationId/polls/:pollId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/polls/${req.params.pollId}`, true));
+
 // 5. Quản lý Call (Cuộc gọi)
 
 // 5.1 Bắt đầu cuộc gọi

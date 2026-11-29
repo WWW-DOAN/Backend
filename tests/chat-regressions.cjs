@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const { randomUUID, createHmac } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { AppDataSource, Conversation, ConversationMember, ConversationSummary, ConversationCall, Message, User } = require('/app/dist/chat-service/src/db');
+const { AppDataSource, Conversation, ConversationMember, ConversationSummary, ConversationCall, ConversationPoll, ConversationSettings, PollVote, Message, MessagePin, User } = require('/app/dist/chat-service/src/db');
 
 const ids = [randomUUID(), randomUUID(), randomUUID()];
 const conversationId = randomUUID();
@@ -23,9 +23,9 @@ const token = (userId) => {
   const data = `${header}.${payload}`;
   return `${data}.${createHmac('sha256', process.env.JWT_SECRET).update(data).digest('base64url')}`;
 };
-async function request(userId, path, body, expected = 200) {
+async function request(userId, path, body, expected = 200, method = body === undefined ? 'GET' : 'POST') {
   const res = await fetch(`http://nginx/api${path}`, {
-    method: body === undefined ? 'GET' : 'POST',
+    method,
     headers: { Authorization: `Bearer ${token(userId)}`, 'Content-Type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(10000),
   });
@@ -121,6 +121,70 @@ async function socket(userId, roomId) {
     await request(ids[1], `/conversations/${conversationId}/read`, { messageId: randomUUID() }, 400);
     console.log('PASS: bounded, persistent read receipts and unread counts');
 
+    const callSignals = await stomp(ids[1], `/topic/conv.${conversationId}/call`);
+    const signalCallId = randomUUID();
+    for (const type of ['offer', 'answer', 'ice-candidate', 'hangup', 'ready', 'media-state']) {
+      senderSocket.send(`/app/call.${type}`, {
+        conversation_id: conversationId, call_id: signalCallId,
+        sdp: { type: 'offer', sdp: 'fixture' }, candidate: { candidate: 'fixture' },
+      });
+      await eventually(() => callSignals.frames.some((frame) => frame.startsWith('MESSAGE') &&
+        frame.includes(`"type":"${type}"`) && frame.includes(`"conversation_id":"${conversationId}"`) &&
+        frame.includes(`"call_id":"${signalCallId}"`) && frame.includes(`"sender_id":"${ids[0]}"`)));
+    }
+    console.log('PASS: every direct-call signal preserves the conversation, call and sender identity');
+
+    const pollPath = `/conversations/${conversationId}/polls`;
+    const pollUpdates = await stomp(ids[0], `/topic/conv.${conversationId}/system`);
+    const poll = await request(ids[1], pollPath, { question: 'Delete poll fixture', options: ['A', 'B'] }, 201);
+    await eventually(() => pollUpdates.frames.some(frame => frame.includes('POLL_CREATED') && frame.includes(poll.id)));
+    await request(outsideId, `${pollPath}/${poll.id}/vote`, { option_ids: [poll.options[0].id] }, 400);
+    await request(outsideId, `${pollPath}/${poll.id}/vote`, undefined, 400, 'DELETE');
+    await request(ids[2], `${pollPath}/${poll.id}/vote`, { option_ids: [poll.options[0].id] });
+    await eventually(() => pollUpdates.frames.some(frame => frame.includes('POLL_UPDATED') && frame.includes('voted') && frame.includes(poll.id)));
+    const observerView = (await request(ids[0], pollPath)).data.find(p => p.id === poll.id);
+    assert.equal(observerView.userVote, null, 'a member who has not voted can still see option counts');
+    assert.equal(observerView.options[0].votes, 1);
+    await request(ids[2], `${pollPath}/${poll.id}/vote`, undefined, 200, 'DELETE');
+    await eventually(() => pollUpdates.frames.some(frame => frame.includes('withdrawn') && frame.includes(poll.id)));
+    assert.equal(await repo(PollVote).countBy({ pollId: poll.id }), 0);
+    assert.equal((await request(ids[0], `${pollPath}/${poll.id}`)).options[0].votes, 0);
+    await Promise.all(ids.map(userId => request(userId, `${pollPath}/${poll.id}/vote`, { option_ids: [poll.options[0].id] })));
+    assert.equal((await request(ids[0], `${pollPath}/${poll.id}`)).options[0].votes, 3);
+    await Promise.all([0, 1].map(() => request(ids[2], `${pollPath}/${poll.id}/vote`, { option_ids: [poll.options[1].id] })));
+    const changedVote = await request(ids[0], `${pollPath}/${poll.id}`);
+    assert.deepEqual(changedVote.options.map(option => option.votes), [2, 1]);
+    assert.equal(changedVote.totalVoters, 3);
+    assert.equal(await repo(PollVote).countBy({ pollId: poll.id, userId: ids[2] }), 1);
+    console.log('PASS: live poll events, observer counts, concurrent votes, replacement votes and membership checks');
+    const pollMessage = await request(ids[1], `/conversations/${conversationId}/messages`, {
+      content: '[Bình chọn] Delete poll fixture',
+      attachments: [{ type: 'poll', contentType: 'application/poll', key: poll.id, name: poll.question }],
+    }, 201);
+    await repo(MessagePin).save({ id: randomUUID(), conversationId, messageId: pollMessage.id, pinnedBy: ids[1] });
+    await request(ids[0], `/messages/${conversationId}`);
+    await request(ids[2], `${pollPath}/${poll.id}`, undefined, 403, 'DELETE');
+    await request(outsideId, `${pollPath}/${poll.id}`, undefined, 403, 'DELETE');
+    assert.ok(await repo(ConversationPoll).findOneBy({ id: poll.id }));
+    const deletionSocket = await stomp(ids[2], `/topic/conv.${conversationId}/delete`);
+    const pollEvents = await stomp(ids[2], `/topic/conv.${conversationId}/system`);
+    const deletedPoll = await request(ids[0], `${pollPath}/${poll.id}`, undefined, 200, 'DELETE');
+    assert.ok(deletedPoll.messageIds.includes(pollMessage.id));
+    assert.equal(await repo(ConversationPoll).countBy({ id: poll.id }), 0);
+    assert.equal(await repo(PollVote).countBy({ pollId: poll.id }), 0);
+    assert.equal(await repo(MessagePin).countBy({ messageId: pollMessage.id }), 0);
+    const deletedPollMessage = await repo(Message).findOneBy({ id: pollMessage.id });
+    assert.equal(deletedPollMessage.isDeleted, true);
+    assert.deepEqual(deletedPollMessage.attachments, []);
+    await eventually(() => deletionSocket.frames.some((frame) => frame.includes(pollMessage.id)));
+    await eventually(() => pollEvents.frames.some((frame) => frame.includes('POLL_UPDATED') && frame.includes(poll.id)));
+    const pollHistory = await request(ids[0], `/messages/${conversationId}`);
+    assert.equal(pollHistory.data.items.find((message) => message.messageId === pollMessage.id).isDeleted, true);
+    const closedPoll = await request(ids[1], pollPath, { question: 'Closed deletion fixture', options: ['A', 'B'] }, 201);
+    await request(ids[1], `${pollPath}/${closedPoll.id}/close`, {});
+    await request(ids[1], `${pollPath}/${closedPoll.id}`, undefined, 200, 'DELETE');
+    console.log('PASS: vote withdrawal, poll deletion permissions, closed polls, linked messages, pins, cache and realtime updates');
+
     const [created, concurrent] = await Promise.all([
       request(ids[0], callPath, { type: 'AUDIO' }), request(ids[1], callPath, { type: 'VIDEO' }),
     ]);
@@ -173,7 +237,8 @@ async function socket(userId, roomId) {
     console.log('PASS: group session concurrency, SFU routing, sockets, access control and leave lifecycle');
   } finally {
     for (const ws of sockets) ws.close();
-    for (const entity of [Message, ConversationCall, ConversationSummary, ConversationMember]) await repo(entity).delete({ conversationId });
+    for (const poll of await repo(ConversationPoll).findBy({ conversationId })) await repo(PollVote).delete({ pollId: poll.id });
+    for (const entity of [MessagePin, Message, ConversationPoll, ConversationCall, ConversationSettings, ConversationSummary, ConversationMember]) await repo(entity).delete({ conversationId });
     await repo(Conversation).delete(conversationId);
     for (const id of ids) await repo(User).delete(id);
     await AppDataSource.destroy();

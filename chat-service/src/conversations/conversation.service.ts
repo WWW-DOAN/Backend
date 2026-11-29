@@ -5,6 +5,7 @@ import {
   Conversation,
   ConversationMember,
   Message,
+  MessagePin,
   ConversationSummary,
   ConversationInvite,
   ConversationPoll,
@@ -23,6 +24,8 @@ import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { notifyNewConversation, notifySystemEvent, notifyCallStarted } from '../notifier';
 import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
 import { markAsRead as persistReadState } from './commands/misc.commands';
+import { publishMessageDeleted } from '../rabbitmq';
+import { updateCachedMessageDeleted } from '../redis-messages';
 
 function invalidateConversationListCache(memberIds: string[]) {
   memberIds.forEach(memberId => {
@@ -1279,6 +1282,27 @@ export async function cancelInvite(
 
 // 4. Quản lý Poll (Bình chọn)
 
+async function notifyPollChange(userId: string, conversationId: string, pollId: string, action: string) {
+  await notifySystemEvent({
+    messageId: uuid(), conversationId, senderId: userId,
+    systemEventType: action === 'created' ? 'POLL_CREATED' : 'POLL_UPDATED',
+    metadata: { poll_id: pollId, action },
+  }).catch(() => { });
+}
+
+function pollWithVotes(poll: ConversationPoll, votes: PollVote[], userId: string) {
+  return {
+    ...poll,
+    options: poll.options.map(option => ({
+      ...option,
+      votes: votes.filter(vote => vote.optionIds.includes(option.id)).length,
+    })),
+    totalVotes: votes.length,
+    totalVoters: votes.length,
+    userVote: votes.find(vote => vote.userId === userId) || null,
+  };
+}
+
 export async function createPoll(
   userId: string,
   conversationId: string,
@@ -1333,6 +1357,7 @@ export async function createPoll(
   });
 
   await pollRepo().save(poll);
+  await notifyPollChange(userId, conversationId, poll.id, 'created');
 
   return poll;
 }
@@ -1393,11 +1418,7 @@ export async function listPolls(
   });
 
   return {
-    data: polls.map(poll => ({
-      ...poll,
-      totalVotes: voteMap.get(poll.id)?.length || 0,
-      userVote: voteMap.get(poll.id)?.find(v => v.userId === userId)
-    })),
+    data: polls.map(poll => pollWithVotes(poll, voteMap.get(poll.id) || [], userId)),
     meta: {
       total: polls.length,
       page,
@@ -1422,13 +1443,7 @@ export async function getPollDetails(
   }
 
   const votes = await voteRepo().findBy({ pollId });
-  const userVote = votes.find(v => v.userId === userId);
-
-  return {
-    ...poll,
-    totalVotes: votes.length,
-    userVote
-  };
+  return pollWithVotes(poll, votes, userId);
 }
 
 export async function updatePoll(
@@ -1471,6 +1486,7 @@ export async function updatePoll(
   }
 
   await pollRepo().update(pollId, updates);
+  await notifyPollChange(userId, conversationId, pollId, 'updated');
 
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
 
@@ -1483,63 +1499,8 @@ export async function votePoll(
   pollId: string,
   optionIds: string[]
 ) {
-  const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
-  if (!poll) {
-    throw new Error('Poll not found');
-  }
-
-  if (poll.status !== 'OPEN') {
-    throw new Error('Poll is closed');
-  }
-
-  if (poll.expiresAt && poll.expiresAt < new Date()) {
-    throw new Error('Poll has expired');
-  }
-
-  // Validate option IDs
-  const validOptionIds = poll.options.map((o: PollOption) => o.id);
-  const invalidOptionIds = optionIds.filter(id => !validOptionIds.includes(id));
-
-  if (invalidOptionIds.length > 0) {
-    throw new Error('Invalid option IDs');
-  }
-
-  if (!poll.allowMultiple && optionIds.length > 1) {
-    throw new Error('This poll does not allow multiple selections');
-  }
-
-  if (poll.allowMultiple && optionIds.length > 20) {
-    throw new Error('Cannot select more than 20 options');
-  }
-
-  // Remove existing vote
-  await voteRepo().delete({ pollId, userId });
-
-  // Add new vote
-  await voteRepo().save(voteRepo().create({
-    id: uuid(),
-    pollId,
-    userId,
-    optionIds
-  }));
-
-  // Update option vote counts
-  const votes = await voteRepo().findBy({ pollId });
-  const voteCounts = new Map<string, number>();
-
-  votes.forEach(vote => {
-    vote.optionIds.forEach(optionId => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-
-  const updatedOptions = poll.options.map((option: PollOption) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0
-  }));
-
-  await pollRepo().update(pollId, { options: updatedOptions });
-
+  await savePollVote(userId, conversationId, pollId, optionIds);
+  await notifyPollChange(userId, conversationId, pollId, 'voted');
   return { message: 'Vote recorded successfully' };
 }
 
@@ -1548,35 +1509,38 @@ export async function withdrawVote(
   conversationId: string,
   pollId: string
 ) {
-  const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
-  if (!poll) {
-    throw new Error('Poll not found');
-  }
-
-  if (poll.status !== 'OPEN') {
-    throw new Error('Cannot withdraw vote from closed poll');
-  }
-
-  await voteRepo().delete({ pollId, userId });
-
-  // Update option vote counts
-  const votes = await voteRepo().findBy({ pollId });
-  const voteCounts = new Map<string, number>();
-
-  votes.forEach(vote => {
-    vote.optionIds.forEach(optionId => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-
-  const updatedOptions = poll.options.map((option: PollOption) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0
-  }));
-
-  await pollRepo().update(pollId, { options: updatedOptions });
-
+  await savePollVote(userId, conversationId, pollId);
+  await notifyPollChange(userId, conversationId, pollId, 'withdrawn');
   return { message: 'Vote withdrawn successfully' };
+}
+
+async function savePollVote(userId: string, conversationId: string, pollId: string, optionIds?: string[]) {
+  await checkMembership(userId, conversationId);
+  await AppDataSource.transaction(async manager => {
+    const polls = manager.getRepository(ConversationPoll);
+    const votes = manager.getRepository(PollVote);
+    // Serialize votes on this poll so concurrent requests cannot lose counts.
+    const poll = await polls.findOne({
+      where: { id: pollId, conversationId }, lock: { mode: 'pessimistic_write' },
+    });
+    if (!poll) throw new Error('Poll not found');
+    if (poll.status !== 'OPEN') throw new Error('Poll is closed');
+
+    const selected = optionIds === undefined ? undefined : [...new Set(optionIds)];
+    if (selected) {
+      if (poll.expiresAt && poll.expiresAt < new Date()) throw new Error('Poll has expired');
+      if (!selected.length || selected.some(id => !poll.options.some(option => option.id === id))) {
+        throw new Error('Invalid option IDs');
+      }
+      if (!poll.allowMultiple && selected.length > 1) throw new Error('This poll does not allow multiple selections');
+      if (selected.length > 20) throw new Error('Cannot select more than 20 options');
+    }
+
+    await votes.delete({ pollId, userId });
+    if (selected) await votes.save(votes.create({ id: uuid(), pollId, userId, optionIds: selected }));
+    const allVotes = await votes.findBy({ pollId });
+    await polls.update(pollId, { options: pollWithVotes(poll, allVotes, userId).options });
+  });
 }
 
 export async function addPollOption(
@@ -1615,6 +1579,7 @@ export async function addPollOption(
 
   const updatedOptions = [...poll.options, newOption];
   await pollRepo().update(pollId, { options: updatedOptions });
+  await notifyPollChange(userId, conversationId, pollId, 'option_added');
 
   return { message: 'Option added successfully', option: newOption };
 }
@@ -1649,6 +1614,7 @@ export async function removePollOption(
 
   const updatedOptions = poll.options.filter((o: PollOption) => o.id !== optionId);
   await pollRepo().update(pollId, { options: updatedOptions });
+  await notifyPollChange(userId, conversationId, pollId, 'option_removed');
 
   return { message: 'Option removed successfully' };
 }
@@ -1681,6 +1647,7 @@ export async function closePoll(
     closedAt: new Date(),
     closedBy: userId
   });
+  await notifyPollChange(userId, conversationId, pollId, 'closed');
 
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
 
@@ -1706,10 +1673,43 @@ export async function deletePoll(
     throw new Error('You do not have permission to delete this poll');
   }
 
-  await voteRepo().delete({ pollId });
-  await pollRepo().delete({ id: pollId });
+  const deletedAt = new Date();
+  const deletedMessages = await AppDataSource.transaction(async manager => {
+    const lockedPoll = await manager.getRepository(ConversationPoll).findOne({
+      where: { id: pollId, conversationId }, lock: { mode: 'pessimistic_write' },
+    });
+    if (!lockedPoll) throw new Error('Poll not found');
+    const messages = await manager.getRepository(Message)
+      .createQueryBuilder('message')
+      .where('message.conversation_id = :conversationId', { conversationId })
+      .andWhere('message.is_deleted = false')
+      .andWhere('JSON_CONTAINS(message.attachments, :attachment)', {
+        attachment: JSON.stringify({ key: pollId }),
+      })
+      .getMany();
 
-  return { success: true, message: 'Poll deleted successfully' };
+    await manager.getRepository(PollVote).delete({ pollId });
+    for (const message of messages) {
+      await manager.getRepository(Message).update(message.id, {
+        content: '', attachments: [], isDeleted: true, deletedAt,
+      });
+      await manager.getRepository(MessagePin).delete({ conversationId, messageId: message.id });
+    }
+    await manager.getRepository(ConversationPoll).delete({ id: pollId, conversationId });
+    return messages;
+  });
+
+  const memberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
+  await Promise.all(deletedMessages.map(async message => {
+    await updateCachedMessageDeleted(conversationId, message.id, deletedAt.getTime());
+    await publishMessageDeleted({
+      messageId: message.id, conversationId, senderId: message.senderId,
+      senderName: '', deletedAt: deletedAt.toISOString(), allMemberIds: memberIds,
+    });
+  }));
+  await notifyPollChange(userId, conversationId, pollId, 'deleted');
+
+  return { success: true, message: 'Poll deleted successfully', messageIds: deletedMessages.map(m => m.id) };
 }
 
 // 5. Quản lý Call (Cuộc gọi)
