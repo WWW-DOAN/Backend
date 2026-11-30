@@ -14,7 +14,16 @@ const MAX_REFRESH_TOKENS = 5;
 const userRepo = () => AppDataSource.getRepository(User);
 const tokenRepo = () => AppDataSource.getRepository(RefreshToken);
 
-export async function register(username: string, email: string, password: string, displayName: string, dateOfBirth?: Date, gender?: string, bio?: string, phone?: string) {
+export async function register(
+  username: string,
+  email: string,
+  password: string,
+  displayName: string,
+  dateOfBirth?: Date,
+  gender?: string,
+  bio?: string,
+  phone?: string
+) {
   if (await userRepo().findOneBy({ email })) throw new Error('Email already in use');
   if (await userRepo().findOneBy({ username })) throw new Error('Username already taken');
 
@@ -27,8 +36,8 @@ export async function register(username: string, email: string, password: string
   }
 
   const user = userRepo().create({
-    username, 
-    email, 
+    username,
+    email,
     displayName,
     dateOfBirth: parsedDateOfBirth,
     gender,
@@ -58,14 +67,21 @@ export async function login(email: string, password: string) {
   if (!await bcrypt.compare(password, user.passwordHash)) throw new Error('Invalid credentials');
 
   const payload = { sub: user.id, email: user.email };
-  const accessToken = jwt.sign(payload, config.jwt.secret, { expiresIn: config.jwt.expiresIn as any });
-  const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn as any });
+  const accessToken = jwt.sign(payload, config.jwt.secret, {
+    expiresIn: config.jwt.expiresIn as any,
+  });
+  const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, {
+    expiresIn: config.jwt.refreshExpiresIn as any,
+  });
 
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 30);
   await tokenRepo().save(tokenRepo().create({ userId: user.id, token: refreshToken, expiresAt }));
 
-  const existing = await tokenRepo().find({ where: { userId: user.id }, order: { createdAt: 'ASC' } });
+  const existing = await tokenRepo().find({
+    where: { userId: user.id },
+    order: { createdAt: 'ASC' },
+  });
   if (existing.length > MAX_REFRESH_TOKENS) {
     const toDelete = existing.slice(0, existing.length - MAX_REFRESH_TOKENS);
     await tokenRepo().remove(toDelete);

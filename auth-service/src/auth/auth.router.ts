@@ -17,7 +17,16 @@ const router = Router();
  * @body phone string (optional)
  */
 router.post('/register',
-  [body('username').trim().isLength({ min: 3 }), body('email').isEmail(), body('password').isLength({ min: 6 }), body('displayName').trim().notEmpty(), body('dateOfBirth').optional(), body('gender').optional(), body('bio').optional(), body('phone').optional()],
+  [
+    body('username').trim().isLength({ min: 3 }),
+    body('email').isEmail(),
+    body('password').isLength({ min: 6 }),
+    body('displayName').trim().notEmpty(),
+    body('dateOfBirth').optional(),
+    body('gender').optional(),
+    body('bio').optional(),
+    body('phone').optional(),
+  ],
   validate,
   async (req: Request, res: Response) => {
     try {
@@ -45,7 +54,8 @@ router.post('/register',
  * @body email    string
  * @body password string
  */
-router.post('/login',
+router.post(
+  '/login',
   [body('email').isEmail(), body('password').notEmpty()],
   validate,
   async (req: Request, res: Response) => {
@@ -74,7 +84,8 @@ router.post('/refresh', async (req: Request, res: Response) => {
  * @body   oldPassword string
  * @body   newPassword string (min 6)
  */
-router.post('/change-password',
+router.post(
+  '/change-password',
   authenticate,
   [body('oldPassword').notEmpty(), body('newPassword').isLength({ min: 6 })],
   validate,
