@@ -116,6 +116,12 @@ services:
       REDIS_RECONNECT_MAX_DELAY_MS: ${REDIS_RECONNECT_MAX_DELAY_MS:-30000}
       RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-100}
       RATE_LIMIT_AUTH_PUBLIC_MAX: ${RATE_LIMIT_AUTH_PUBLIC_MAX:-20}
+      # OTP email delivery (Gmail requires a Google App Password)
+      SMTP_HOST: ${SMTP_HOST:-${MAIL_HOST:-smtp.gmail.com}}
+      SMTP_PORT: ${SMTP_PORT:-${MAIL_PORT:-587}}
+      SMTP_USER: ${SMTP_USER:-${MAIL_USER:-}}
+      SMTP_PASS: ${SMTP_PASS:-${MAIL_PASS:-}}
+      SMTP_FROM: ${SMTP_FROM:-${MAIL_FROM:-}}
       # Internal API Key (for presence calls from Gateway)
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     expose:

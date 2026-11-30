@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { randomInt } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { AppDataSource, User, RefreshToken } from '../db';
 import { config } from '../config';
@@ -30,7 +31,7 @@ export interface PendingRegisterData {
 }
 
 function generateOtp(): string {
-  return Math.floor(100000 + Math.random() * 900000).toString();
+  return randomInt(100000, 1000000).toString();
 }
 
 function normalizeEmail(email: string): string {
@@ -83,15 +84,20 @@ export async function sendRegistrationOtp(data: PendingRegisterData) {
   await cacheSet(`auth:reg:otp:${email}`, { code: otp, attempts: 0 }, OTP_TTL_SECONDS);
   await cacheSet(cooldownKey, '1', OTP_COOLDOWN_SECONDS);
 
-  // Gửi OTP qua email (và in ra console terminal)
-  await sendOtpEmail({
-    to: email,
-    otp,
-    title: 'Xác thực tài khoản Zalo Web',
-    purpose: 'hoàn tất đăng ký tài khoản Zalo Web',
-  });
+  try {
+    await sendOtpEmail({
+      to: email,
+      otp,
+      title: 'Xác thực tài khoản Zalo Web',
+      purpose: 'hoàn tất đăng ký tài khoản Zalo Web',
+    });
+  } catch (error) {
+    await cacheDelete(`auth:reg:otp:${email}`);
+    await cacheDelete(`auth:reg:data:${email}`);
+    await cacheDelete(cooldownKey);
+    throw error;
+  }
 
-  const isDev = process.env.NODE_ENV !== 'production';
   return {
     success: true,
     message: 'Mã xác thực đã được gửi đến email của bạn',
@@ -99,7 +105,6 @@ export async function sendRegistrationOtp(data: PendingRegisterData) {
     username: finalUsername,
     cooldown: OTP_COOLDOWN_SECONDS,
     expiresIn: OTP_TTL_SECONDS,
-    ...(isDev ? { devOtp: otp } : {}),
   };
 }
 
@@ -216,21 +221,25 @@ export async function sendLoginOtp(emailRaw: string) {
   await cacheSet(`auth:login:otp:${email}`, { code: otp, attempts: 0 }, OTP_TTL_SECONDS);
   await cacheSet(cooldownKey, '1', OTP_COOLDOWN_SECONDS);
 
-  await sendOtpEmail({
-    to: email,
-    otp,
-    title: 'Mã đăng nhập Zalo Web',
-    purpose: 'đăng nhập vào Zalo Web',
-  });
+  try {
+    await sendOtpEmail({
+      to: email,
+      otp,
+      title: 'Mã đăng nhập Zalo Web',
+      purpose: 'đăng nhập vào Zalo Web',
+    });
+  } catch (error) {
+    await cacheDelete(`auth:login:otp:${email}`);
+    await cacheDelete(cooldownKey);
+    throw error;
+  }
 
-  const isDev = process.env.NODE_ENV !== 'production';
   return {
     success: true,
     message: 'Mã đăng nhập đã được gửi đến email của bạn',
     email,
     cooldown: OTP_COOLDOWN_SECONDS,
     expiresIn: OTP_TTL_SECONDS,
-    ...(isDev ? { devOtp: otp } : {}),
   };
 }
 
@@ -300,21 +309,25 @@ export async function sendForgotPasswordOtp(emailRaw: string) {
   await cacheSet(`auth:forgot:otp:${email}`, { code: otp, attempts: 0 }, OTP_TTL_SECONDS);
   await cacheSet(cooldownKey, '1', OTP_COOLDOWN_SECONDS);
 
-  await sendOtpEmail({
-    to: email,
-    otp,
-    title: 'Khôi phục mật khẩu Zalo Web',
-    purpose: 'đặt lại mật khẩu tài khoản Zalo Web',
-  });
+  try {
+    await sendOtpEmail({
+      to: email,
+      otp,
+      title: 'Khôi phục mật khẩu Zalo Web',
+      purpose: 'đặt lại mật khẩu tài khoản Zalo Web',
+    });
+  } catch (error) {
+    await cacheDelete(`auth:forgot:otp:${email}`);
+    await cacheDelete(cooldownKey);
+    throw error;
+  }
 
-  const isDev = process.env.NODE_ENV !== 'production';
   return {
     success: true,
     message: 'Mã xác thực đặt lại mật khẩu đã được gửi đến email của bạn',
     email,
     cooldown: OTP_COOLDOWN_SECONDS,
     expiresIn: OTP_TTL_SECONDS,
-    ...(isDev ? { devOtp: otp } : {}),
   };
 }
 
