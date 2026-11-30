@@ -1,7 +1,10 @@
 import express, { RequestHandler } from 'express';
 import { createServer } from 'http';
+import path from 'path';
 import cors from 'cors';
 import compression from 'compression';
+import swaggerUi from 'swagger-ui-express';
+import YAML from 'yamljs';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware as apolloMiddleware } from '@apollo/server/express4';
@@ -83,6 +86,14 @@ const app = express();
 app.use(compression({ threshold: 1024 }));
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
+
+try {
+  const swaggerDoc = YAML.load(path.resolve(__dirname, '../openapi.yaml'));
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDoc));
+} catch (err) {
+  console.warn('[Swagger] Failed to load openapi.yaml:', (err as Error).message);
+}
+
 app.use('/api', apiLimiter);
 
 // Auth routes (public)

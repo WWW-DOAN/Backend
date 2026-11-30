@@ -5,7 +5,8 @@
     "dev": "ts-node-dev --respawn src/main.ts",
     "build": "tsc",
     "start": "node dist/main.js",
-    "seed": "ts-node src/seed.ts"
+    "seed": "ts-node src/seed.ts",
+    "test": "tsc && node --test dist/__tests__/*.test.js"
   },
   "dependencies": {
     "@types/nodemailer": "^8.0.2",
