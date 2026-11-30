@@ -36,7 +36,10 @@ router.post(
 // Get conversation
 router.get('/conversations/:conversationId', async (req: AuthReq, res: Response) => {
   try {
-    const conv = await chatbotService.getConversation(req.userId!, req.params.conversationId);
+    const conv = await chatbotService.getConversation(
+      req.userId!,
+      req.params.conversationId
+    );
     res.json({ success: true, data: conv });
   } catch (e: any) {
     res.status(404).json({ message: e.message });
@@ -46,7 +49,10 @@ router.get('/conversations/:conversationId', async (req: AuthReq, res: Response)
 // Delete conversation
 router.delete('/conversations/:conversationId', async (req: AuthReq, res: Response) => {
   try {
-    const result = await chatbotService.deleteConversation(req.userId!, req.params.conversationId);
+    const result = await chatbotService.deleteConversation(
+      req.userId!,
+      req.params.conversationId
+    );
     res.json({ success: true, data: result });
   } catch (e: any) {
     res.status(404).json({ message: e.message });
@@ -56,7 +62,10 @@ router.delete('/conversations/:conversationId', async (req: AuthReq, res: Respon
 // List messages in conversation
 router.get('/conversations/:conversationId/messages', async (req: AuthReq, res: Response) => {
   try {
-    const messages = await chatbotService.listMessages(req.userId!, req.params.conversationId);
+    const messages = await chatbotService.listMessages(
+      req.userId!,
+      req.params.conversationId
+    );
     res.json({ success: true, data: messages });
   } catch (e: any) {
     res.status(404).json({ message: e.message });
