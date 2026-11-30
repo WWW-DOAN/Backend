@@ -93,7 +93,11 @@ export const resolvers = {
     },
   },
   Query: {
-    conversations: async (_: any, args: { page?: number; limit?: number }, context: { userId: string }) => {
+    conversations: async (
+      _: any,
+      args: { page?: number; limit?: number },
+      context: { userId: string }
+    ) => {
       const { data } = await chatApi.get('/conversations', {
         params: { page: args.page ?? 1, limit: args.limit ?? 20 },
         headers: getAuthHeaders(context.userId),
@@ -128,7 +132,11 @@ export const resolvers = {
       };
     },
 
-    messages: async (_: any, args: { conversationId: string; cursor?: string; limit?: number }, context: { userId: string }) => {
+    messages: async (
+      _: any,
+      args: { conversationId: string; cursor?: string; limit?: number },
+      context: { userId: string }
+    ) => {
       const { data } = await chatApi.get(`/messages/${args.conversationId}`, {
         params: { cursor: args.cursor, limit: args.limit ?? 50 },
         headers: getAuthHeaders(context.userId),
@@ -141,10 +149,15 @@ export const resolvers = {
       };
     },
 
-    messageDetail: async (_: any, args: { conversationId: string; createdAt: number; messageId: string }, context: { userId: string }) => {
-      const { data } = await chatApi.get(`/messages/${args.conversationId}/${args.createdAt}/${args.messageId}`, {
-        headers: getAuthHeaders(context.userId),
-      });
+    messageDetail: async (
+      _: any,
+      args: { conversationId: string; createdAt: number; messageId: string },
+      context: { userId: string }
+    ) => {
+      const { data } = await chatApi.get(
+        `/messages/${args.conversationId}/${args.createdAt}/${args.messageId}`,
+        { headers: getAuthHeaders(context.userId) }
+      );
       const raw = data?.data ?? data;
       return extractMessage(raw);
     },
