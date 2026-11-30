@@ -675,16 +675,15 @@ router.post('/:conversationId/calls',
   authenticate,
   [
     param('conversationId').isUUID(),
-    body('type').isIn(['AUDIO', 'VIDEO']),
+    body('type').optional().isIn(['AUDIO']),
   ],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
-      const { type } = req.body;
       const result = await conversationService.startCall(
         req.userId!,
         req.params.conversationId,
-        type
+        'AUDIO'
       );
       res.status(201).json(result);
     } catch (e: any) {
@@ -815,16 +814,15 @@ router.post('/:conversationId/group-calls',
   authenticate,
   [
     param('conversationId').isUUID(),
-    body('type').optional().isIn(['AUDIO', 'VIDEO']),
+    body('type').optional().isIn(['AUDIO']),
   ],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
-      const callType = req.body?.type === 'VIDEO' ? 'VIDEO' : 'AUDIO';
       const result = await conversationService.createGroupCallSession(
         req.userId!,
         req.params.conversationId,
-        callType
+        'AUDIO'
       );
       res.status(201).json(result);
     } catch (e: any) {
