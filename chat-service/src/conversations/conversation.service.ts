@@ -25,6 +25,8 @@ import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE
 import { markAsRead as persistReadState } from './commands/misc.commands';
 import { publishMessageDeleted } from '../rabbitmq';
 import { updateCachedMessageDeleted } from '../redis-messages';
+import { getPollVoterIds, pollWithVotes } from './shared/poll-results';
+import { createPollWithinLimit, recordPollVote, updatePollWithinLimit } from './shared/poll-lifecycle';
 
 function invalidateConversationListCache(memberIds: string[]) {
   memberIds.forEach(memberId => {
@@ -1289,19 +1291,6 @@ async function notifyPollChange(userId: string, conversationId: string, pollId: 
   }).catch(() => { });
 }
 
-function pollWithVotes(poll: ConversationPoll, votes: PollVote[], userId: string) {
-  return {
-    ...poll,
-    options: poll.options.map(option => ({
-      ...option,
-      votes: votes.filter(vote => vote.optionIds.includes(option.id)).length,
-    })),
-    totalVotes: votes.length,
-    totalVoters: votes.length,
-    userVote: votes.find(vote => vote.userId === userId) || null,
-  };
-}
-
 export async function createPoll(
   userId: string,
   conversationId: string,
@@ -1343,7 +1332,7 @@ export async function createPoll(
     expiresAt.setHours(expiresAt.getHours() + expires_in_hours);
   }
 
-  const poll = pollRepo().create({
+  const poll = await createPollWithinLimit({
     id: uuid(),
     conversationId,
     createdBy: userId,
@@ -1355,7 +1344,6 @@ export async function createPoll(
     expiresAt
   });
 
-  await pollRepo().save(poll);
   await notifyPollChange(userId, conversationId, poll.id, 'created');
 
   return poll;
@@ -1378,6 +1366,7 @@ export async function listPolls(
 
   if (status) {
     qb.andWhere('p.status = :status', { status });
+    if (status === 'OPEN') qb.andWhere('(p.expires_at IS NULL OR p.expires_at > :now)', { now: new Date() });
   }
 
   const polls = await qb
@@ -1410,14 +1399,15 @@ export async function listPolls(
         .getMany()
       : [];
 
-  const voteMap = new Map<string, any[]>();
+  const users = await fetchUsersInfo(getPollVoterIds(polls, votes));
+  const voteMap = new Map<string, PollVote[]>();
   votes.forEach(vote => {
     if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
     voteMap.get(vote.pollId)!.push(vote);
   });
 
   return {
-    data: polls.map(poll => pollWithVotes(poll, voteMap.get(poll.id) || [], userId)),
+    data: polls.map(poll => pollWithVotes(poll, voteMap.get(poll.id) || [], userId, users)),
     meta: {
       total: polls.length,
       page,
@@ -1442,7 +1432,8 @@ export async function getPollDetails(
   }
 
   const votes = await voteRepo().findBy({ pollId });
-  return pollWithVotes(poll, votes, userId);
+  const users = await fetchUsersInfo(getPollVoterIds([poll], votes));
+  return pollWithVotes(poll, votes, userId, users);
 }
 
 export async function updatePoll(
@@ -1484,7 +1475,7 @@ export async function updatePoll(
     updates.options = updatedOptions;
   }
 
-  await pollRepo().update(pollId, updates);
+  await updatePollWithinLimit(poll, updates);
   await notifyPollChange(userId, conversationId, pollId, 'updated');
 
   const updatedPoll = await pollRepo().findOneBy({ id: pollId });
@@ -1498,8 +1489,7 @@ export async function votePoll(
   pollId: string,
   optionIds: string[]
 ) {
-  await savePollVote(userId, conversationId, pollId, optionIds);
-  await notifyPollChange(userId, conversationId, pollId, 'voted');
+  await recordPollVote(userId, conversationId, pollId, optionIds);
   return { message: 'Vote recorded successfully' };
 }
 
@@ -1508,38 +1498,8 @@ export async function withdrawVote(
   conversationId: string,
   pollId: string
 ) {
-  await savePollVote(userId, conversationId, pollId);
-  await notifyPollChange(userId, conversationId, pollId, 'withdrawn');
+  await recordPollVote(userId, conversationId, pollId);
   return { message: 'Vote withdrawn successfully' };
-}
-
-async function savePollVote(userId: string, conversationId: string, pollId: string, optionIds?: string[]) {
-  await checkMembership(userId, conversationId);
-  await AppDataSource.transaction(async manager => {
-    const polls = manager.getRepository(ConversationPoll);
-    const votes = manager.getRepository(PollVote);
-    // Serialize votes on this poll so concurrent requests cannot lose counts.
-    const poll = await polls.findOne({
-      where: { id: pollId, conversationId }, lock: { mode: 'pessimistic_write' },
-    });
-    if (!poll) throw new Error('Poll not found');
-    if (poll.status !== 'OPEN') throw new Error('Poll is closed');
-
-    const selected = optionIds === undefined ? undefined : [...new Set(optionIds)];
-    if (selected) {
-      if (poll.expiresAt && poll.expiresAt < new Date()) throw new Error('Poll has expired');
-      if (!selected.length || selected.some(id => !poll.options.some(option => option.id === id))) {
-        throw new Error('Invalid option IDs');
-      }
-      if (!poll.allowMultiple && selected.length > 1) throw new Error('This poll does not allow multiple selections');
-      if (selected.length > 20) throw new Error('Cannot select more than 20 options');
-    }
-
-    await votes.delete({ pollId, userId });
-    if (selected) await votes.save(votes.create({ id: uuid(), pollId, userId, optionIds: selected }));
-    const allVotes = await votes.findBy({ pollId });
-    await polls.update(pollId, { options: pollWithVotes(poll, allVotes, userId).options });
-  });
 }
 
 export async function addPollOption(
