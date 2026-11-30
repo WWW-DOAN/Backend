@@ -3,6 +3,9 @@ import {
   pollRepo,
   voteRepo,
 } from '../shared/conversation-context';
+import { fetchUsersInfo } from '../../auth-client';
+import type { PollVote } from '../../db';
+import { getPollVoterIds, pollWithVotes } from '../shared/poll-results';
 
 export async function listPolls(
   userId: string,
@@ -21,6 +24,7 @@ export async function listPolls(
 
   if (status) {
     qb.andWhere('p.status = :status', { status });
+    if (status === 'OPEN') qb.andWhere('(p.expires_at IS NULL OR p.expires_at > :now)', { now: new Date() });
   }
 
   const polls = await qb
@@ -52,18 +56,15 @@ export async function listPolls(
           .getMany()
       : [];
 
-  const voteMap = new Map<string, any[]>();
+  const users = await fetchUsersInfo(getPollVoterIds(polls, votes));
+  const voteMap = new Map<string, PollVote[]>();
   votes.forEach(vote => {
     if (!voteMap.has(vote.pollId)) voteMap.set(vote.pollId, []);
     voteMap.get(vote.pollId)!.push(vote);
   });
 
   return {
-    data: polls.map(poll => ({
-      ...poll,
-      totalVotes: voteMap.get(poll.id)?.length || 0,
-      userVote: voteMap.get(poll.id)?.find(v => v.userId === userId),
-    })),
+    data: polls.map(poll => pollWithVotes(poll, voteMap.get(poll.id) || [], userId, users)),
     meta: {
       total: polls.length,
       page,
@@ -88,11 +89,6 @@ export async function getPollDetails(
   }
 
   const votes = await voteRepo().findBy({ pollId });
-  const userVote = votes.find(v => v.userId === userId);
-
-  return {
-    ...poll,
-    totalVotes: votes.length,
-    userVote,
-  };
+  const users = await fetchUsersInfo(getPollVoterIds([poll], votes));
+  return pollWithVotes(poll, votes, userId, users);
 }

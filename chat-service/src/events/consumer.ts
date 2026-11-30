@@ -205,9 +205,10 @@ async function handleMessageDeleted(event: any): Promise<void> {
           .createQueryBuilder()
           .update(ConversationSummary)
           .set({ lastMessagePreview: preview })
-          .where('user_id = :userId AND conversation_id = :conversationId', {
+          .where('user_id = :userId AND conversation_id = :conversationId AND last_message_id = :messageId', {
             userId: memberId,
             conversationId,
+            messageId,
           })
           .execute();
       }

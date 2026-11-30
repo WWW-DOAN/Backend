@@ -1,26 +1,11 @@
 import { v4 as uuid } from 'uuid';
 import { PollOption } from '../../db';
+import { createPollWithinLimit, recordPollVote, updatePollWithinLimit } from '../shared/poll-lifecycle';
 import {
   checkMembership,
   memberRepo,
   pollRepo,
-  voteRepo,
 } from '../shared/conversation-context';
-
-function calculateUpdatedOptions(poll: any, votes: Array<{ optionIds: string[] }>) {
-  const voteCounts = new Map<string, number>();
-
-  votes.forEach(vote => {
-    vote.optionIds.forEach(optionId => {
-      voteCounts.set(optionId, (voteCounts.get(optionId) || 0) + 1);
-    });
-  });
-
-  return poll.options.map((option: PollOption) => ({
-    ...option,
-    votes: voteCounts.get(option.id) || 0,
-  }));
-}
 
 export async function createPoll(
   userId: string,
@@ -52,7 +37,7 @@ export async function createPoll(
     expiresAt.setHours(expiresAt.getHours() + expires_in_hours);
   }
 
-  const poll = pollRepo().create({
+  const poll = await createPollWithinLimit({
     id: uuid(),
     conversationId,
     createdBy: userId,
@@ -63,8 +48,6 @@ export async function createPoll(
     isAnonymous: is_anonymous || false,
     expiresAt,
   });
-
-  await pollRepo().save(poll);
 
   return poll;
 }
@@ -107,7 +90,7 @@ export async function updatePoll(
     updates.options = updatedOptions;
   }
 
-  await pollRepo().update(pollId, updates);
+  await updatePollWithinLimit(poll, updates);
 
   return pollRepo().findOneBy({ id: pollId });
 }
@@ -118,45 +101,7 @@ export async function votePoll(
   pollId: string,
   optionIds: string[]
 ) {
-  const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
-  if (!poll) {
-    throw new Error('Poll not found');
-  }
-
-  if (poll.status !== 'OPEN') {
-    throw new Error('Poll is closed');
-  }
-
-  if (poll.expiresAt && poll.expiresAt < new Date()) {
-    throw new Error('Poll has expired');
-  }
-
-  const validOptionIds = poll.options.map((o: PollOption) => o.id);
-  const invalidOptionIds = optionIds.filter(id => !validOptionIds.includes(id));
-
-  if (invalidOptionIds.length > 0) {
-    throw new Error('Invalid option IDs');
-  }
-
-  if (!poll.allowMultiple && optionIds.length > 1) {
-    throw new Error('This poll does not allow multiple selections');
-  }
-
-  if (poll.allowMultiple && optionIds.length > 20) {
-    throw new Error('Cannot select more than 20 options');
-  }
-
-  await voteRepo().delete({ pollId, userId });
-
-  await voteRepo().save(voteRepo().create({
-    id: uuid(),
-    pollId,
-    userId,
-    optionIds,
-  }));
-
-  const votes = await voteRepo().findBy({ pollId });
-  await pollRepo().update(pollId, { options: calculateUpdatedOptions(poll, votes) });
+  await recordPollVote(userId, conversationId, pollId, optionIds);
 
   return { message: 'Vote recorded successfully' };
 }
@@ -166,19 +111,7 @@ export async function withdrawVote(
   conversationId: string,
   pollId: string
 ) {
-  const poll = await pollRepo().findOneBy({ id: pollId, conversationId });
-  if (!poll) {
-    throw new Error('Poll not found');
-  }
-
-  if (poll.status !== 'OPEN') {
-    throw new Error('Cannot withdraw vote from closed poll');
-  }
-
-  await voteRepo().delete({ pollId, userId });
-
-  const votes = await voteRepo().findBy({ pollId });
-  await pollRepo().update(pollId, { options: calculateUpdatedOptions(poll, votes) });
+  await recordPollVote(userId, conversationId, pollId);
 
   return { message: 'Vote withdrawn successfully' };
 }
