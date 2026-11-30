@@ -74,6 +74,12 @@ function harness() {
     '../redis': { cacheDelete: async () => {}, cacheDeletePattern: async () => {} },
     './shared/conversation-context': { checkMembership: async () => ({ userId: 'A' }) },
   };
+  const unread = { exports: {} };
+  const unreadFilename = require.resolve('../conversations/shared/unread-messages');
+  runInNewContext(readFileSync(unreadFilename, 'utf8'), {
+    exports: unread.exports, module: unread, require: () => mocks['../db'],
+  }, { filename: unreadFilename });
+  mocks['./shared/unread-messages'] = unread.exports;
   const filename = require.resolve('../conversations/direct-call.service');
   const result = { exports: {} };
   runInNewContext(readFileSync(filename, 'utf8'), {

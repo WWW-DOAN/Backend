@@ -14,9 +14,15 @@ function harness() {
   const invalidated: string[] = [];
   const listInvalidations: string[] = [];
   const conversation = { id: 'group', type: 'GROUP', title: 'Nhóm bình chọn', lastMessageId: 'recalled', lastMessageAt: new Date(0), lastMessagePreview: 'Đã thu hồi tin nhắn' };
-  const members = ['a', 'b', 'c'].map(userId => ({ userId, conversationId: 'group' }));
+  const members = ['a', 'b', 'c'].map(userId => ({ userId, conversationId: 'group', lastReadAt: new Date(0) }));
+  const history = ['a', 'a', 'b'].map((senderId, index) => ({ id: `old-${index}`, conversationId: 'group', senderId, contentType: 'TEXT', createdAt: new Date(1) } as Message));
+  let now = Date.now();
+  class Clock extends Date {
+    constructor(value?: string | number | Date) { super(value === undefined ? now : new Date(value).getTime()); }
+  }
   const summaries = new Map(members.map((member, index) => [member.userId, {
-    ...member, lastMessageId: 'recalled', lastMessageAt: new Date(0), lastMessagePreview: 'Đã thu hồi tin nhắn', unreadCount: index + 1,
+    userId: member.userId, conversationId: member.conversationId, createdAt: new Date(0), updatedAt: new Date(0),
+    lastMessageId: 'recalled', lastMessageAt: new Date(0), lastMessagePreview: 'Đã thu hồi tin nhắn', unreadCount: index + 1,
   } as ConversationSummary]));
   let sequence = 0;
   let member = true;
@@ -63,6 +69,16 @@ function harness() {
     message: { create: (data: Message) => data, save: async (data: Message) => {
       if (failMessage) throw new Error('Database write failed');
       messages.push(data); return data;
+    }, createQueryBuilder: () => {
+      let readerId = '';
+      const query = {
+        innerJoin: (_entity: unknown, _alias: string, _sql: string, params: { userId: string }) => { readerId = params.userId; return query; },
+        where: () => query, andWhere: () => query,
+        getCount: async () => [...history, ...messages].filter(message => message.senderId !== readerId
+          && message.createdAt > members.find(member => member.userId === readerId)!.lastReadAt
+          && (message.contentType !== 'SYSTEM' || ['POLL_VOTED', 'POLL_VOTE_CHANGED', 'POLL_VOTE_WITHDRAWN'].includes(message.systemEventType || ''))).length,
+      };
+      return query;
     } },
   };
   let tail: Promise<unknown> = Promise.resolve();
@@ -87,10 +103,16 @@ function harness() {
     './conversation-context': { checkMembership: async () => { if (!member) throw new Error('Not a member'); } },
     './poll-results': { pollWithVotes },
   };
+  const unread = { exports: {} };
+  const unreadFilename = require.resolve('../conversations/shared/unread-messages');
+  runInNewContext(readFileSync(unreadFilename, 'utf8'), {
+    exports: unread.exports, module: unread, require: () => mocks['../../db'],
+  }, { filename: unreadFilename });
+  mocks['./unread-messages'] = unread.exports;
   const filename = require.resolve('../conversations/shared/poll-lifecycle');
   const result = { exports: {} };
   runInNewContext(readFileSync(filename, 'utf8'), {
-    exports: result.exports, module: result,
+    exports: result.exports, module: result, Date: Clock,
     require: (name: string) => { if (!(name in mocks)) throw new Error(`Unexpected import: ${name}`); return mocks[name]; },
   }, { filename });
   const poll = (id = 'poll', extra: Partial<ConversationPoll> = {}) => ({
@@ -98,7 +120,8 @@ function harness() {
     allowAddOption: false, isAnonymous: false, options: ['slides', 'hosting'].map(id => ({ id, label: id, votes: 0, createdAt: new Date() })),
     ...extra,
   } as ConversationPoll);
-  return { service: result.exports as typeof import('../conversations/shared/poll-lifecycle'), polls, votes, messages, events, personalEvents, invalidated, listInvalidations, conversation, summaries, poll,
+  return { service: result.exports as typeof import('../conversations/shared/poll-lifecycle'), polls, votes, messages, history, members, events, personalEvents, invalidated, listInvalidations, conversation, summaries, poll,
+    advance: (ms: number) => { now += ms; },
     denyMember: () => { member = false; }, failMessage: () => { failMessage = true; } };
 }
 
@@ -172,11 +195,13 @@ test('anonymous activity notices include neither the name nor the voter ID', asy
   }
 });
 
-test('voting replaces a recalled preview for every member and keeps unread counts intact', async () => {
+test('voting replaces a recalled preview and adds each poll activity to other members unread counts', async () => {
   const h = harness();
   h.polls.set('poll', h.poll());
+  let changes = 0;
   for (const choice of [['slides'], ['hosting'], undefined]) {
     await h.service.recordPollVote('a', 'group', 'poll', choice);
+    changes++;
     const message = h.messages[h.messages.length - 1];
     assert.equal(h.conversation.lastMessageId, message.id);
     assert.equal(h.conversation.lastMessagePreview, message.content);
@@ -186,7 +211,7 @@ test('voting replaces a recalled preview for every member and keeps unread count
       assert.equal(summary.lastMessagePreview, message.content);
       assert.equal(summary.lastMessageAt?.getTime(), message.createdAt.getTime());
       assert.equal(summary.lastSenderId, 'a');
-      assert.equal(summary.unreadCount, index + 1);
+      assert.equal(summary.unreadCount, index + 1 + (userId === 'a' ? 0 : changes));
     }
   }
   assert.equal(h.listInvalidations.length, 9);
@@ -203,8 +228,26 @@ test('a poll in a conversation without summaries creates sidebar rows for all me
     assert.equal(summary.conversationType, 'GROUP');
     assert.equal(summary.conversationTitle, 'Nhóm bình chọn');
     assert.equal(summary.lastMessageId, h.messages[0].id);
-    assert.equal(summary.unreadCount, 0);
+    assert.equal(summary.unreadCount, summary.userId === 'a' ? 1 : summary.userId === 'b' ? 3 : 4);
   }
+});
+
+test('unread poll activities respect read cursors, exclude the voter and ignore duplicate submissions', async () => {
+  const h = harness();
+  h.history.length = 0;
+  h.polls.set('poll', h.poll());
+  await h.service.recordPollVote('a', 'group', 'poll', ['slides']);
+  await h.service.recordPollVote('a', 'group', 'poll', ['slides']);
+  assert.deepEqual(['a', 'b', 'c'].map(id => h.summaries.get(id)!.unreadCount), [0, 1, 1]);
+  h.members.find(member => member.userId === 'b')!.lastReadAt = h.messages[0].createdAt;
+  h.advance(1000);
+  await h.service.recordPollVote('a', 'group', 'poll', ['hosting']);
+  assert.deepEqual(['a', 'b', 'c'].map(id => h.summaries.get(id)!.unreadCount), [0, 1, 2]);
+  h.members.find(member => member.userId === 'c')!.lastReadAt = h.messages[1].createdAt;
+  h.advance(1000);
+  await h.service.recordPollVote('a', 'group', 'poll');
+  await h.service.recordPollVote('a', 'group', 'poll');
+  assert.deepEqual(['a', 'b', 'c'].map(id => h.summaries.get(id)!.unreadCount), [0, 2, 1]);
 });
 
 test('unauthorized, closed, expired and invalid votes never publish activity', async () => {

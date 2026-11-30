@@ -1,6 +1,7 @@
 import { fetchUserInfo } from '../../auth-client';
 import { AppDataSource, ConversationMember, ConversationSummary, Message, ConversationFeatures, ConversationPermissions, ConversationPolicies } from '../../db';
 import { cacheDeletePattern } from '../../redis';
+import { countUnreadMessages } from '../shared/unread-messages';
 import {
   checkAdminPermission,
   checkMembership,
@@ -38,11 +39,7 @@ export async function markAsRead(
       SET reader.last_read_at = GREATEST(COALESCE(reader.last_read_at, target.created_at), target.created_at)
       WHERE reader.conversation_id = ? AND reader.user_id = ?
     `, [target.id, conversationId, userId]);
-    const unreadCount = await manager.getRepository(Message).createQueryBuilder('m')
-      .innerJoin(ConversationMember, 'reader', 'reader.conversation_id = m.conversation_id AND reader.user_id = :userId', { userId })
-      .where('m.conversation_id = :conversationId AND m.sender_id != :userId AND m.created_at > reader.last_read_at', { conversationId, userId })
-      .andWhere("m.content_type != 'SYSTEM'")
-      .getCount();
+    const unreadCount = await countUnreadMessages(manager, conversationId, userId);
     await manager.getRepository(ConversationSummary).update({ userId, conversationId }, { unreadCount });
     const updatedMember = await members.findOneByOrFail({ conversationId, userId });
     return { messageId: target.id, readAt: updatedMember.lastReadAt!.getTime(), unreadCount };
