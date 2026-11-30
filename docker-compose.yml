@@ -124,6 +124,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-${MAIL_FROM:-}}
       # Internal API Key (for presence calls from Gateway)
       INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      REALTIME_SERVICE_URL: http://realtime-service:8080
     expose:
       - "3001"
     healthcheck:
