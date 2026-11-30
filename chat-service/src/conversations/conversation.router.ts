@@ -3,6 +3,7 @@ import { body, query, param } from 'express-validator';
 import { authenticate, validate, AuthReq } from '../middleware';
 import * as conversationService from './conversation.service';
 import * as groupCalls from './group-call.service';
+import { getDirectCall, heartbeatCall } from './direct-call.service';
 
 const router = Router();
 
@@ -761,6 +762,20 @@ router.get('/:conversationId/call-state',
     }
   }
 );
+
+router.get('/:conversationId/calls/:callId', authenticate,
+  [param('conversationId').isUUID(), param('callId').isUUID()], validate,
+  async (req: AuthReq, res: Response) => {
+    try { res.json(await getDirectCall(req.userId!, req.params.conversationId, req.params.callId)); }
+    catch (error: any) { res.status(404).json({ message: error.message }); }
+  });
+
+router.post('/:conversationId/calls/:callId/heartbeat', authenticate,
+  [param('conversationId').isUUID(), param('callId').isUUID()], validate,
+  async (req: AuthReq, res: Response) => {
+    try { res.json(await heartbeatCall(req.userId!, req.params.conversationId, req.params.callId)); }
+    catch (error: any) { res.status(403).json({ message: error.message }); }
+  });
 
 // 5.4 Tham gia cuộc gọi
 router.post('/:conversationId/calls/:callId/join',

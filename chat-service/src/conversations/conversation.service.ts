@@ -15,13 +15,12 @@ import {
   UserPinnedConversation,
   GroupJoinRequest,
   PollOption,
-  CallParticipant,
   ConversationPermissions,
   ConversationPolicies,
   ConversationFeatures
 } from '../db';
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
-import { notifyNewConversation, notifySystemEvent, notifyCallStarted } from '../notifier';
+import { notifyNewConversation, notifySystemEvent } from '../notifier';
 import { cacheGet, cacheSet, cacheDelete, cacheDeletePattern, CONVERSATION_CACHE_TTL } from '../redis';
 import { markAsRead as persistReadState } from './commands/misc.commands';
 import { publishMessageDeleted } from '../rabbitmq';
@@ -1728,118 +1727,7 @@ export async function getIceServers() {
   };
 }
 
-export async function startCall(
-  userId: string,
-  conversationId: string,
-  type: 'AUDIO' | 'VIDEO'
-) {
-  await checkMembership(userId, conversationId);
-
-  const activeCall = await callRepo()
-    .createQueryBuilder('c')
-    .where('c.conversation_id = :conversationId', { conversationId })
-    .andWhere('c.status = :status', { status: 'ONGOING' })
-    .getOne();
-
-  if (activeCall) {
-    // Safety net: auto-end stale calls from failed cleanup
-    // Stale = only caller participant OR older than 60s with no answer
-    const hasOtherParticipants = activeCall.participants.some(p => p.userId !== userId);
-    const ageSeconds = (Date.now() - new Date(activeCall.startedAt).getTime()) / 1000;
-    if (!hasOtherParticipants || ageSeconds > 60) {
-      await callRepo().update(activeCall.id, {
-        status: 'FAILED',
-        endedAt: new Date(),
-        endedBy: userId,
-        endReason: 'auto-ended: stale call',
-      });
-    } else {
-      throw new Error('There is already an active call in this conversation');
-    }
-  }
-
-  const callId = uuid();
-  const now = new Date();
-
-  const call = callRepo().create({
-    id: callId,
-    conversationId,
-    startedBy: userId,
-    type,
-    status: 'ONGOING',
-    startedAt: now,
-    participants: [{ userId, joinedAt: now }],
-  });
-  await callRepo().save(call);
-
-  const callerInfo = await fetchUserInfo(userId);
-  notifyCallStarted({
-    callId,
-    conversationId,
-    startedBy: userId,
-    type,
-    callerName: callerInfo?.displayName ?? userId,
-    callerAvatarUrl: callerInfo?.avatarUrl ?? null,
-    memberIds: (await memberRepo().findBy({ conversationId })).map(m => m.userId),
-  }).catch(() => { });
-
-  return call;
-}
-
-export async function joinCall(
-  userId: string,
-  conversationId: string,
-  callId: string
-) {
-  await checkMembership(userId, conversationId);
-
-  const call = await callRepo().findOneBy({ id: callId, conversationId });
-  if (!call) throw new Error('Call not found');
-  if (call.status !== 'ONGOING') throw new Error('Call is not ongoing');
-
-  const participant = call.participants.find(p => p.userId === userId);
-  if (participant) return call;
-
-  call.participants = [...call.participants, { userId, joinedAt: new Date() }];
-  await callRepo().save(call);
-
-  return call;
-}
-
-export async function rejectCall(
-  userId: string,
-  conversationId: string,
-  callId: string
-) {
-  await checkMembership(userId, conversationId);
-
-  const call = await callRepo().findOneBy({ id: callId, conversationId });
-  if (!call) throw new Error('Call not found');
-
-  // P2P call: if nobody else has joined, rejection ends the call
-  // (this handles both caller cancelling and callee rejecting)
-  if (call.participants.length <= 1) {
-    call.status = 'REJECTED';
-    call.endedAt = new Date();
-    call.endedBy = userId;
-    call.endReason = 'rejected';
-    await callRepo().save(call);
-  }
-
-  const memberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
-  notifyCallStarted({
-    callId,
-    conversationId,
-    startedBy: userId,
-    type: call.type,
-    eventType: 'call_rejected',
-    callerName: '',
-    callerAvatarUrl: null,
-    memberIds,
-  }).catch(() => { });
-
-  return { message: 'Call rejected' };
-}
+export { startCall, joinCall, rejectCall, endCall } from './direct-call.service';
 
 export async function getCallHistory(
   userId: string,
@@ -1889,67 +1777,6 @@ export async function getCallState(
   }
 
   return activeCall;
-}
-
-export async function endCall(
-  userId: string,
-  conversationId: string,
-  callId: string,
-  reason?: string
-) {
-  const call = await callRepo().findOneBy({ id: callId, conversationId });
-  if (!call) {
-    throw new Error('Call not found');
-  }
-
-  if (call.status !== 'ONGOING') {
-    throw new Error('Call is not ongoing');
-  }
-
-  await checkMembership(userId, conversationId);
-
-  const endedAt = new Date();
-  const durationSeconds = Math.floor((endedAt.getTime() - call.startedAt.getTime()) / 1000);
-  await callRepo().update(callId, {
-    status: 'ENDED',
-    endedAt,
-    endedBy: userId,
-    endReason: reason,
-    durationSeconds: durationSeconds,
-  });
-
-  const callerDisplayNames = await resolveDisplayNames([call.startedBy]);
-  const callerName = callerDisplayNames.get(call.startedBy) || 'Unknown';
-  persistAndNotifySystemEvent(
-    conversationId,
-    call.startedBy,
-    'CALL_LOG',
-    {
-      callId,
-      callType: call.type,
-      duration: durationSeconds,
-      startedAt: call.startedAt.toISOString(),
-      endedAt: endedAt.toISOString(),
-      endedBy: userId,
-      callerName,
-    }
-  );
-
-  const memberIds = (await memberRepo().findBy({ conversationId })).map(m => m.userId);
-  notifyCallStarted({
-    callId,
-    conversationId,
-    startedBy: userId,
-    type: call.type,
-    eventType: 'call_ended',
-    callerName,
-    callerAvatarUrl: null,
-    memberIds,
-  }).catch(() => { });
-
-  const updatedCall = await callRepo().findOneBy({ id: callId });
-
-  return updatedCall;
 }
 
 // 6. Các chức năng khác

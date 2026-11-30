@@ -11,6 +11,7 @@ export interface NewMessagePayload {
   createdAt: string;
   attachments?: any[];
   replyToId?: string | null;
+  metadata?: Record<string, unknown>;
 }
 
 export interface SystemEventPayload {
@@ -70,6 +71,7 @@ export class RealtimeClientService extends BaseClient {
           created_at: payload.createdAt,
           attachments: payload.attachments ?? [],
           reply_to_id: payload.replyToId ?? null,
+          metadata: payload.metadata,
         },
         timeout: 3000,
       });

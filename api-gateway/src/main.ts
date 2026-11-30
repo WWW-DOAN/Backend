@@ -225,6 +225,9 @@ app.get('/api/conversations/:conversationId/calls', authenticate, (req, res) => 
 // 5.3 Trạng thái cuộc gọi
 app.get('/api/conversations/:conversationId/call-state', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/call-state`, true));
 
+app.get('/api/conversations/:conversationId/calls/:callId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/calls/${req.params.callId}`, true));
+app.post('/api/conversations/:conversationId/calls/:callId/heartbeat', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/calls/${req.params.callId}/heartbeat`, true));
+
 // 5.4 Tham gia cuộc gọi
 app.post('/api/conversations/:conversationId/calls/:callId/join', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/calls/${req.params.callId}/join`, true));
 

@@ -5,6 +5,7 @@ import express from 'express';
 import cors from 'cors';
 import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
 import { leaveGroupCall } from './conversations/group-call.service';
+import { startDirectCallMonitor } from './conversations/direct-call.service';
 import { config } from './config';
 import { connectRabbitMQ, closeRabbitMQ, getRabbitMQStatus } from './rabbitmq';
 import { connectRedis, closeRedis, getRedisStatus } from './redis';
@@ -15,6 +16,7 @@ import messageRouter from './messages/message.router';
 import cloudRouter from './cloud/cloud.router';
 
 const app = express();
+let stopDirectCallMonitor: (() => void) | undefined;
 app.use(cors(), express.json());
 
 app.use('/internal/group-calls', (req, res, next) => {
@@ -149,6 +151,7 @@ async function bootstrap() {
     await connectRabbitMQ();
     await connectRedis();
     await startEventConsumer();
+    stopDirectCallMonitor = startDirectCallMonitor();
     syncAllUsers().catch(err => console.warn('[boot] syncAllUsers error:', err));
 
     app.listen(config.port, () => {
@@ -161,6 +164,7 @@ async function bootstrap() {
 }
 
 process.on('SIGTERM', async () => {
+  stopDirectCallMonitor?.();
   await closeRabbitMQ();
   await closeRedis();
   if (AppDataSource.isInitialized) {
