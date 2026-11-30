@@ -214,6 +214,7 @@ export interface CallParticipant {
   userId: string;
   joinedAt: Date;
   leftAt?: Date;
+  lastSeenAt?: Date;
 }
 
 export interface ConversationPermissions {

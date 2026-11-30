@@ -87,6 +87,11 @@ const route = (fn) => async (req, res) => {
 };
 
 app.get(['/health', '/ready'], (_req, res) => res.status(worker.closed ? 503 : 200).json({ status: worker.closed ? 'unavailable' : 'ok' }));
+app.get('/internal/rooms/:roomId', (req, res) => {
+  if (req.headers['x-internal-api-key'] !== internalKey) { res.sendStatus(401); return; }
+  const room = rooms.get(req.params.roomId);
+  res.json({ peerIds: room ? [...room.peers.keys()] : [] });
+});
 app.post('/internal/rooms/:roomId/close', (req, res) => {
   if (req.headers['x-internal-api-key'] !== internalKey) { res.sendStatus(401); return; }
   closeRoom(req.params.roomId);
