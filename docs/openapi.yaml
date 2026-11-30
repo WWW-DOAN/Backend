@@ -324,16 +324,6 @@ paths:
           description: Có cuộc gọi đang hoạt động
         '404':
           description: Không có cuộc gọi đang hoạt động
-  /api/sfu/rooms:
-    get:
-      tags: [Calls & SFU]
-      security: [{ BearerAuth: [] }]
-      summary: Thống kê các phòng SFU Mediasoup đang hoạt động
-      responses:
-        '200':
-          description: Thành công
-        '401':
-          description: Thiếu JWT hợp lệ
   /api/chatbot/ask:
     post:
       tags: [AI Chatbot ZAi]

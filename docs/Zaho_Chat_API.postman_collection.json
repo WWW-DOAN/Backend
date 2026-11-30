@@ -200,16 +200,8 @@
       ]
     },
     {
-      "name": "3. Group Calls & SFU Mediasoup",
+      "name": "3. Group Calls",
       "item": [
-        {
-          "name": "Get SFU Stats",
-          "request": {
-            "method": "GET",
-            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
-            "url": "{{baseUrl}}/api/sfu/rooms"
-          }
-        },
         {
           "name": "Get Active Group Call",
           "request": {

@@ -9,14 +9,13 @@
 
 | Service / Container | Công nghệ | Cổng (Nội bộ / Public) | Vai trò chính |
 | :--- | :--- | :--- | :--- |
-| **`nginx`** | Nginx 1.27 Alpine | `80` / `4321` | Reverse Proxy & Ingress (`/api`, `/graphql`, `/ws`, `/sfu`, `/api-docs`) |
+| **`nginx`** | Nginx 1.27 Alpine | `80` / `4321` | Reverse Proxy & Ingress (`/api`, `/graphql`, `/ws`, `/api-docs`) |
 | **`api-gateway`** | Node.js / Express / Apollo | `3000` | JWT Auth Filter, Redis Rate Limiter, GraphQL, Swagger UI (`/api-docs`) |
 | **`auth-service`** | Node.js / TypeScript | `3001` | Đăng ký, Đăng nhập, OTP Email, JWT, Quản lý User & Bạn bè |
 | **`chat-service`** | Node.js / TypeScript | `3003` | Hội thoại 1-1 & Nhóm, Tin nhắn, Ghim, Poll bình chọn, Cloud Files, Group Settings |
-| **`realtime-service`** | **Java 21 / Spring Boot 3.4** | `8080` | STOMP WebSocket (`/ws`), Presence, Typing, Báo hiệu WebRTC 1-1 & SFU |
+| **`realtime-service`** | **Java 21 / Spring Boot 3.4** | `8080` | STOMP WebSocket (`/ws`), Presence, Typing, Báo hiệu WebRTC 1-1 |
 | **`ai-chatbot-service`**| **Java 21 / Spring Boot 3.4 + Spring AI** | `3005` | Trợ lý ảo **ZAi**, tóm tắt hội thoại nhóm, gợi ý trả lời |
-| **`sfu-service`** | Node.js 20 / Mediasoup v3 | `4000` / `40000-40099/udp` | WebRTC Selective Forwarding Unit cho gọi thoại/video nhóm |
-| **`coturn`** | Coturn | `3478, 5349` (Host) | STUN/TURN Server hỗ trợ NAT Traversal cho WebRTC |
+| **`coturn`** | Coturn | `3478, 5349` (Host) | STUN/TURN Server hỗ trợ NAT Traversal cho WebRTC 1-1 |
 | **`mariadb` (x3)** | MariaDB 11 | `3306` | Database-per-Service: `auth_service`, `chat_service`, `ai_chatbot_service` |
 | **`redis`** | Redis 7 Alpine | `6379` | Presence cache, Pub/Sub, Rate limit store, SFU state |
 | **`rabbitmq`** | RabbitMQ 3 Management | `5672` / `15672` | AMQP Event Bus (`user.created`, `chat.events`) |
