@@ -3,6 +3,7 @@ import { body } from 'express-validator';
 import { validate, authenticate, AuthReq } from '../middleware';
 import * as authService from './auth.service';
 import * as otpService from './otp.service';
+import { MailDeliveryError } from './mail.service';
 
 const router = Router();
 
@@ -28,7 +29,7 @@ router.post('/register/send-otp',
       const result = await otpService.sendRegistrationOtp(req.body);
       res.json(result);
     } catch (e: any) {
-      res.status(400).json({ message: e.message || 'Không thể gửi mã OTP' });
+      res.status(e instanceof MailDeliveryError ? e.statusCode : 400).json({ message: e.message || 'Không thể gửi mã OTP' });
     }
   }
 );
@@ -66,7 +67,7 @@ router.post('/login/send-otp',
       const result = await otpService.sendLoginOtp(req.body.email);
       res.json(result);
     } catch (e: any) {
-      res.status(400).json({ message: e.message || 'Không thể gửi mã đăng nhập' });
+      res.status(e instanceof MailDeliveryError ? e.statusCode : 400).json({ message: e.message || 'Không thể gửi mã đăng nhập' });
     }
   }
 );
@@ -104,7 +105,7 @@ router.post('/forgot-password/send-otp',
       const result = await otpService.sendForgotPasswordOtp(req.body.email);
       res.json(result);
     } catch (e: any) {
-      res.status(400).json({ message: e.message || 'Không thể gửi mã khôi phục mật khẩu' });
+      res.status(e instanceof MailDeliveryError ? e.statusCode : 400).json({ message: e.message || 'Không thể gửi mã khôi phục mật khẩu' });
     }
   }
 );

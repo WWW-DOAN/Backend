@@ -38,6 +38,20 @@ cp .env.example .env
 ```
 *(Các giá trị mặc định trong `.env.example` như DB password, JWT secret, RabbitMQ, Redis đã được cấu hình sẵn để chạy ngay ở môi trường local. Điền thêm `CLOUDINARY_*` hoặc `AI_API_KEY` nếu muốn test upload ảnh/ZAi).*
 
+Để nhận OTP khi đăng ký, đăng nhập bằng OTP và quên mật khẩu, cấu hình email gửi trong `Backend/.env`:
+
+```dotenv
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your-sender@gmail.com
+SMTP_PASS=your-google-app-password
+SMTP_FROM=
+```
+
+Bật Xác minh 2 bước cho Gmail gửi, sau đó tạo [Mật khẩu ứng dụng Google](https://support.google.com/accounts/answer/185833?hl=vi) để điền vào `SMTP_PASS`. `SMTP_USER` là Gmail dùng để gửi thư; người nhận là email nhập trên giao diện. `SMTP_FROM` để trống sẽ dùng địa chỉ gửi này. Không dùng mật khẩu đăng nhập Gmail thông thường.
+
+Sau khi sửa `.env`, áp dụng lại cấu hình và mã nguồn bằng `docker compose up -d --build --no-deps auth-service`. Chỉ báo gửi OTP thành công khi máy chủ SMTP đã chấp nhận thư; thiếu cấu hình hoặc gửi lỗi sẽ trả lỗi và cho phép yêu cầu lại. Nếu API báo thành công nhưng chưa thấy email, kiểm tra cả thư Spam.
+
 ### Bước 2: Khởi động toàn bộ Backend bằng Docker Compose
 ```bash
 docker compose up -d --build

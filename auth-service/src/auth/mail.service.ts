@@ -7,32 +7,28 @@ interface SendOtpEmailOptions {
   purpose?: string;
 }
 
-let transporter: any = null;
+export class MailDeliveryError extends Error {
+  readonly statusCode = 503;
+}
 
-function getMailTransporter(): any {
-  if (transporter) return transporter;
+function getMailConfig() {
+  const host = (process.env.SMTP_HOST || process.env.MAIL_HOST || '').trim();
+  const port = Number(process.env.SMTP_PORT || process.env.MAIL_PORT || 587);
+  const user = (process.env.SMTP_USER || process.env.MAIL_USER || '').trim();
+  const rawPass = process.env.SMTP_PASS || process.env.MAIL_PASS || '';
+  // Google displays app passwords in groups separated by spaces.
+  const pass = host.toLowerCase() === 'smtp.gmail.com' ? rawPass.replace(/\s/g, '') : rawPass;
 
-  const host = process.env.SMTP_HOST || process.env.MAIL_HOST;
-  const port = Number(process.env.SMTP_PORT || process.env.MAIL_PORT) || 587;
-  const user = process.env.SMTP_USER || process.env.MAIL_USER;
-  const pass = process.env.SMTP_PASS || process.env.MAIL_PASS;
-
-  if (host && user && pass) {
-    try {
-      transporter = nodemailer.createTransport({
-        host,
-        port,
-        secure: port === 465,
-        auth: { user, pass },
-      });
-      return transporter;
-    } catch (err) {
-      console.error('[MailService] Failed to create nodemailer transporter:', err);
-      return null;
-    }
+  if (!host || !user || !pass.trim()) {
+    console.error('[MailService] Missing SMTP_HOST, SMTP_USER or SMTP_PASS (MAIL_* aliases are also supported).');
+    throw new MailDeliveryError('Dịch vụ gửi email chưa được cấu hình. Vui lòng liên hệ quản trị viên.');
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    console.error('[MailService] SMTP_PORT must be a valid port number.');
+    throw new MailDeliveryError('Cấu hình dịch vụ gửi email không hợp lệ. Vui lòng liên hệ quản trị viên.');
   }
 
-  return null;
+  return { host, port, user, pass };
 }
 
 export async function sendOtpEmail({
@@ -41,17 +37,7 @@ export async function sendOtpEmail({
   title = 'Mã xác thực Zalo Web',
   purpose = 'xác thực tài khoản',
 }: SendOtpEmailOptions): Promise<boolean> {
-  // Always log OTP prominently in console for easy development & testing
-  console.log('\n╔══════════════════════════════════════════════════════════╗');
-  console.log(`║ [AUTH OTP] Mã xác thực cho ${to.padEnd(28)} ║`);
-  console.log(`║ OTP CODE: ${otp}                                         ║`);
-  console.log(`║ Mục đích: ${purpose.padEnd(46)} ║`);
-  console.log('╚══════════════════════════════════════════════════════════╝\n');
-
-  const mailer = getMailTransporter();
-  if (!mailer) {
-    return true;
-  }
+  const { host, port, user, pass } = getMailConfig();
 
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 24px; border: 1px solid #E5E7EB; border-radius: 12px; background-color: #FFFFFF;">
@@ -68,16 +54,33 @@ export async function sendOtpEmail({
   `;
 
   try {
-    const fromAddress = process.env.SMTP_FROM || process.env.MAIL_FROM || '"Zalo Web" <no-reply@zalo-web.local>';
-    await mailer.sendMail({
+    const mailer = nodemailer.createTransport({
+      host,
+      port,
+      secure: port === 465,
+      auth: { user, pass },
+      connectionTimeout: 5000,
+      greetingTimeout: 5000,
+      socketTimeout: 10000,
+    });
+    const fromAddress = process.env.SMTP_FROM || process.env.MAIL_FROM || { name: 'Zalo Web', address: user };
+    const result = await mailer.sendMail({
       from: fromAddress,
       to,
-      subject: `[Zalo Web] ${otp} là mã xác thực của bạn`,
+      subject: `[Zalo Web] ${title}`,
+      text: `Mã OTP của bạn để ${purpose} là: ${otp}. Mã có hiệu lực trong 5 phút. Vui lòng không chia sẻ mã này với bất kỳ ai.`,
       html,
     });
+    if (!result.accepted?.length) {
+      throw new Error('SMTP server did not accept the recipient');
+    }
     return true;
   } catch (error) {
-    console.error('[MailService] Error sending email via SMTP:', error);
-    return true; // Still allow flow so user can use the logged OTP in dev
+    const smtpError = error as { code?: string; responseCode?: number };
+    console.error('[MailService] SMTP delivery failed:', {
+      code: smtpError.code,
+      responseCode: smtpError.responseCode,
+    });
+    throw new MailDeliveryError('Không thể gửi mã OTP qua email lúc này. Vui lòng thử lại sau.');
   }
 }
