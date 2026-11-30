@@ -5,6 +5,7 @@ import { notifyNewMessage, notifyMessageDeleted, notifyReactionAdded, notifyReac
 import { cacheDeletePattern } from '../redis';
 import { clearUserCache } from '../auth-client';
 import { cacheMessage } from '../redis-messages';
+import { countUnreadMessages } from '../conversations/shared/unread-messages';
 
 const summaryRepo = () => AppDataSource.getRepository(ConversationSummary);
 const userRepo = () => AppDataSource.getRepository(User);
@@ -96,12 +97,7 @@ async function handleMessageSent(event: any): Promise<void> {
       const existing = await repo.findOneBy({ userId: memberId, conversationId });
       // Recompute from the persisted cursor: retries and delayed events must not
       // count an already-read message again.
-      const unreadCount = await manager.getRepository(Message).createQueryBuilder('m')
-        .innerJoin(ConversationMember, 'member', 'member.conversation_id = m.conversation_id AND member.user_id = :memberId', { memberId })
-        .where('m.conversation_id = :conversationId AND m.sender_id != :memberId', { conversationId, memberId })
-        .andWhere('(member.last_read_at IS NULL OR m.created_at > member.last_read_at)')
-        .andWhere("m.content_type != 'SYSTEM'")
-        .getCount();
+      const unreadCount = await countUnreadMessages(manager, conversationId, memberId);
 
       if (existing) {
         await repo

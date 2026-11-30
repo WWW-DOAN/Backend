@@ -4,6 +4,7 @@ import { fetchUserInfo } from '../auth-client';
 import { notifyCallStarted, notifyNewMessage } from '../notifier';
 import { cacheDelete, cacheDeletePattern } from '../redis';
 import { checkMembership } from './shared/conversation-context';
+import { countUnreadMessages } from './shared/unread-messages';
 
 const ringingTimeoutMs = 30_000;
 const disconnectTimeoutMs = 20_000;
@@ -60,11 +61,7 @@ async function finishCall(conversationId: string, callId: string, userId: string
       await manager.getRepository(ConversationMember).findOneOrFail({
         where: { conversationId, userId: member.userId }, lock: { mode: 'pessimistic_write' },
       });
-      const unreadCount = await manager.getRepository(Message).createQueryBuilder('m')
-        .innerJoin(ConversationMember, 'reader', 'reader.conversation_id = m.conversation_id AND reader.user_id = :userId', { userId: member.userId })
-        .where('m.conversation_id = :conversationId AND m.sender_id != :userId', { conversationId, userId: member.userId })
-        .andWhere('(reader.last_read_at IS NULL OR m.created_at > reader.last_read_at)')
-        .andWhere("m.content_type != 'SYSTEM'").getCount();
+      const unreadCount = await countUnreadMessages(manager, conversationId, member.userId);
       await manager.getRepository(ConversationSummary).upsert({
         userId: member.userId, conversationId, conversationType: 'DIRECT', unreadCount,
         lastMessageId: message.id, lastMessageAt: message.createdAt, lastMessagePreview: content, lastSenderId: call.startedBy,

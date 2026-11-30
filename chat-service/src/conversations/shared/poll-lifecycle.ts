@@ -6,6 +6,7 @@ import { notifyNewMessage, notifySystemEvent } from '../../notifier';
 import { cacheDelete, cacheDeletePattern } from '../../redis';
 import { checkMembership } from './conversation-context';
 import { pollWithVotes } from './poll-results';
+import { countUnreadMessages } from './unread-messages';
 
 export const MAX_OPEN_POLLS = 5;
 
@@ -108,15 +109,17 @@ export async function recordPollVote(userId: string, conversationId: string, pol
       });
       const where = { userId: member.userId, conversationId };
       const existing = await summaries.findOneBy(where);
+      const unreadCount = await countUnreadMessages(manager, conversationId, member.userId);
       const preview = {
         lastMessageId: message.id, lastMessagePreview: message.content, lastMessageAt: message.createdAt,
         lastSenderId: message.senderId, lastSenderName: name,
       };
       if (existing) {
-        if (!existing.lastMessageAt || existing.lastMessageAt <= message.createdAt) await summaries.update(where, preview);
+        if (!existing.lastMessageAt || existing.lastMessageAt <= message.createdAt) await summaries.update(where, { ...preview, unreadCount });
+        else await summaries.update(where, { unreadCount });
       } else {
         await summaries.upsert({
-          ...where, ...preview, unreadCount: 0, conversationType: conversation.type,
+          ...where, ...preview, unreadCount, conversationType: conversation.type,
           conversationTitle: conversation.title, conversationAvatar: conversation.avatarUrl,
         }, ['userId', 'conversationId']);
       }
