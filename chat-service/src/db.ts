@@ -28,7 +28,7 @@ export class ConversationMember {
   @Column('varchar', { length: 20, name: 'role', default: 'MEMBER' }) role!: 'OWNER' | 'ADMIN' | 'MEMBER';
   @Column('varchar', { length: 100, name: 'nickname', nullable: true }) nickname?: string;
   @Column('boolean', { name: 'is_muted', default: false }) isMuted!: boolean;
-  @Column('datetime', { name: 'last_read_at', nullable: true }) lastReadAt?: Date;
+  @Column('datetime', { name: 'last_read_at', nullable: true, precision: 6 }) lastReadAt?: Date;
   @Column('datetime', { name: 'joined_at', default: () => 'CURRENT_TIMESTAMP' }) joinedAt!: Date;
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
   @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
@@ -168,37 +168,6 @@ export class ConversationCall {
   @Column('text', { name: 'end_reason', nullable: true }) endReason?: string;
   @Column('json', { name: 'participants' }) participants!: CallParticipant[];
   @Column('int', { name: 'duration_seconds', nullable: true }) durationSeconds?: number;
-  @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
-  @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
-}
-
-@Entity('group_call_sessions')
-@Index(['conversationId', 'status'])
-export class GroupCallSession {
-  @PrimaryColumn('varchar', { length: 36 }) id!: string;
-  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
-  @Column('varchar', { length: 36, name: 'host_id' }) hostId!: string;
-  @Column('varchar', { length: 64, name: 'sfu_room_id' }) sfuRoomId!: string;
-  @Column('varchar', { length: 20, name: 'type', default: 'AUDIO', nullable: true }) type?: 'AUDIO' | 'VIDEO';
-  @Column('varchar', { length: 20, name: 'status', default: 'ACTIVE' }) status!: 'ACTIVE' | 'ENDED';
-  @Column('datetime', { name: 'started_at' }) startedAt!: Date;
-  @Column('datetime', { name: 'ended_at', nullable: true }) endedAt?: Date;
-  @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
-  @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
-}
-
-@Entity('group_call_participants')
-@Index(['sessionId', 'userId'])
-export class GroupCallParticipant {
-  @PrimaryColumn('varchar', { length: 36 }) id!: string;
-  @Column('varchar', { length: 36, name: 'session_id' }) sessionId!: string;
-  @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
-  @Column('varchar', { length: 128, name: 'sfu_peer_id' }) sfuPeerId!: string;
-  @Column('datetime', { name: 'joined_at' }) joinedAt!: Date;
-  @Column('datetime', { name: 'left_at', nullable: true }) leftAt?: Date;
-  @Column('boolean', { name: 'is_audio_enabled', default: true }) isAudioEnabled!: boolean;
-  @Column('boolean', { name: 'is_video_enabled', default: true }) isVideoEnabled!: boolean;
-  @Column('boolean', { name: 'is_screen_sharing', default: false }) isScreenSharing!: boolean;
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
   @CreateDateColumn({ name: 'updated_at' }) updatedAt!: Date;
 }
@@ -374,8 +343,6 @@ function buildDataSource(): DataSourceOptions {
       ConversationPoll,
       PollVote,
       ConversationCall,
-      GroupCallSession,
-      GroupCallParticipant,
       ConversationSettings,
       UserPinnedConversation,
       MessageRead,

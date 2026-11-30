@@ -83,6 +83,10 @@ export async function listMessages(
 ) {
   const member = await ensureMember(userId, conversationId);
 
+  const readReceipts = Object.fromEntries((await memberRepo().findBy({ conversationId }))
+    .filter((m) => m.lastReadAt)
+    .map((m) => [m.userId, new Date(m.lastReadAt!).getTime()]));
+
   const safeLimit = Math.max(1, Math.min(limit, 100));
 
   let minCreatedAtMs = 0;
@@ -167,6 +171,7 @@ export async function listMessages(
       const oldestCreatedAt = cachedItems[cachedItems.length - 1]?.createdAt;
       return {
         items: cachedItems.reverse(),
+        readReceipts,
         nextCursor: cached.hasMore ? String(oldestCreatedAt) : null,
         hasMore: cached.hasMore,
       };
@@ -182,7 +187,7 @@ export async function listMessages(
     .limit(safeLimit + 1);
 
   if (cursor) {
-    qb.andWhere('m.created_at < :cursorDate', { cursorDate: new Date(Number(cursor)) });
+    qb.andWhere('m.created_at < :cursorDate', { cursorDate: /^\d+$/.test(cursor) ? new Date(Number(cursor)) : new Date(cursor) });
   }
   if (minCreatedAtMs > 0) {
     qb.andWhere('m.created_at >= :minCreatedAt', { minCreatedAt: new Date(minCreatedAtMs) });
@@ -279,6 +284,7 @@ export async function listMessages(
 
   return {
     items: normalized,
+    readReceipts,
     nextCursor,
     hasMore,
   };

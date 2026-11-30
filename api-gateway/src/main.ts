@@ -120,6 +120,9 @@ app.get('/api/users/:id', authenticate, (req, res) => proxy(req, res, `${config.
 // 1.1 Lấy danh sách conversations
 app.get('/api/conversations', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations`, true));
 app.get('/api/conversations/ice-servers', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/ice-servers`, true));
+app.use('/api/sfu', authenticate, (req, res) => proxy(req, res, `${config.services.sfu}/api${req.path}`, true));
+app.use('/api/conversations/:conversationId/group-calls', authenticate, (req, res) =>
+  proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls${req.path === '/' ? '' : req.path}`, true));
 app.get('/api/conversations/link-preview', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/link-preview`, true));
 
 // 1.2 Lấy conversation theo ID
@@ -208,6 +211,9 @@ app.delete('/api/conversations/:conversationId/polls/:pollId/options/:optionId',
 // 4.9 Đóng poll
 app.post('/api/conversations/:conversationId/polls/:pollId/close', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/polls/${req.params.pollId}/close`, true));
 
+// 4.10 Xóa poll
+app.delete('/api/conversations/:conversationId/polls/:pollId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/polls/${req.params.pollId}`, true));
+
 // 5. Quản lý Call (Cuộc gọi)
 
 // 5.1 Bắt đầu cuộc gọi
@@ -227,13 +233,6 @@ app.post('/api/conversations/:conversationId/calls/:callId/end', authenticate, (
 
 // 5.6 Từ chối cuộc gọi
 app.post('/api/conversations/:conversationId/calls/:callId/reject', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/calls/${req.params.callId}/reject`, true));
-
-// 5.7 Group Call (SFU-based)
-app.post('/api/conversations/:conversationId/group-calls', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/join', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/join`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/leave', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/leave`, true));
-app.post('/api/conversations/:conversationId/group-calls/:sessionId/end', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/${req.params.sessionId}/end`, true));
-app.get('/api/conversations/:conversationId/group-calls/active', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/group-calls/active`, true));
 
 // 6. Các chức năng khác
 

@@ -1,5 +1,5 @@
 import { fetchUserInfo } from '../../auth-client';
-import { ConversationFeatures, ConversationPermissions, ConversationPolicies } from '../../db';
+import { AppDataSource, ConversationMember, ConversationSummary, Message, ConversationFeatures, ConversationPermissions, ConversationPolicies } from '../../db';
 import { cacheDeletePattern } from '../../redis';
 import {
   checkAdminPermission,
@@ -16,19 +16,39 @@ import {
 
 export async function markAsRead(
   userId: string,
-  conversationId: string
+  conversationId: string,
+  messageId?: string,
 ) {
   await checkMembership(userId, conversationId);
-
-  await memberRepo().update({ conversationId, userId }, {
-    lastReadAt: new Date(),
+  const target = messageId
+    ? await AppDataSource.getRepository(Message).findOneBy({ id: messageId, conversationId })
+    : await AppDataSource.getRepository(Message).findOne({ where: { conversationId }, order: { createdAt: 'DESC', id: 'DESC' } });
+  if (!target) {
+    if (messageId) throw new Error('Message not found in this conversation');
+    return { unreadCount: 0 };
+  }
+  const result = await AppDataSource.transaction(async (manager) => {
+    const members = manager.getRepository(ConversationMember);
+    await members.findOneOrFail({ where: { conversationId, userId }, lock: { mode: 'pessimistic_write' } });
+    // Copy the timestamp inside MariaDB. Passing it through JS Date truncates
+    // microseconds, which makes the acknowledged message count as unread again.
+    await manager.query(`
+      UPDATE conversation_members AS reader
+      INNER JOIN messages AS target ON target.conversation_id = reader.conversation_id AND target.id = ?
+      SET reader.last_read_at = GREATEST(COALESCE(reader.last_read_at, target.created_at), target.created_at)
+      WHERE reader.conversation_id = ? AND reader.user_id = ?
+    `, [target.id, conversationId, userId]);
+    const unreadCount = await manager.getRepository(Message).createQueryBuilder('m')
+      .innerJoin(ConversationMember, 'reader', 'reader.conversation_id = m.conversation_id AND reader.user_id = :userId', { userId })
+      .where('m.conversation_id = :conversationId AND m.sender_id != :userId AND m.created_at > reader.last_read_at', { conversationId, userId })
+      .andWhere("m.content_type != 'SYSTEM'")
+      .getCount();
+    await manager.getRepository(ConversationSummary).update({ userId, conversationId }, { unreadCount });
+    const updatedMember = await members.findOneByOrFail({ conversationId, userId });
+    return { messageId: target.id, readAt: updatedMember.lastReadAt!.getTime(), unreadCount };
   });
-
-  await summaryRepo().update({ userId, conversationId }, { unreadCount: 0 });
-
-  cacheDeletePattern(`convlist:${userId}:*`);
-
-  return { message: 'Conversation marked as read' };
+  await cacheDeletePattern(`convlist:${userId}:*`);
+  return result;
 }
 
 export async function pinConversation(

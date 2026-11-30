@@ -3,7 +3,8 @@ import path from 'path';
 import fs from 'fs';
 import express from 'express';
 import cors from 'cors';
-import { AppDataSource, ensureDatabase } from './db';
+import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
+import { leaveGroupCall } from './conversations/group-call.service';
 import { config } from './config';
 import { connectRabbitMQ, closeRabbitMQ, getRabbitMQStatus } from './rabbitmq';
 import { connectRedis, closeRedis, getRedisStatus } from './redis';
@@ -15,6 +16,28 @@ import cloudRouter from './cloud/cloud.router';
 
 const app = express();
 app.use(cors(), express.json());
+
+app.use('/internal/group-calls', (req, res, next) => {
+  const key = config.realtimeService.internalApiKey;
+  if (!key || req.headers['x-internal-api-key'] !== key) { res.sendStatus(401); return; }
+  next();
+});
+app.get('/internal/group-calls/:callId/access', async (req, res) => {
+  try {
+  const userId = String(req.query.userId || '');
+  const call = await AppDataSource.getRepository(ConversationCall).findOneBy({ id: req.params.callId, status: 'ONGOING' });
+  const member = call && await AppDataSource.getRepository(ConversationMember).findOneBy({ conversationId: call.conversationId, userId });
+  if (!call || !member || !call.participants.some((p) => p.userId === userId && !p.leftAt)) { res.sendStatus(403); return; }
+  res.json({ conversationId: call.conversationId, callId: call.id });
+  } catch (error: any) { res.status(503).json({ message: 'Call access is temporarily unavailable' }); }
+});
+app.post('/internal/group-calls/:callId/leave', async (req, res) => {
+  try {
+    const call = await AppDataSource.getRepository(ConversationCall).findOneBy({ id: req.params.callId });
+    if (call?.status === 'ONGOING') await leaveGroupCall(String(req.body.userId || ''), call.conversationId, call.id);
+    res.json({ success: true });
+  } catch (error: any) { res.status(400).json({ message: error.message }); }
+});
 
 const uploadsDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadsDir)) {
@@ -93,9 +116,6 @@ async function initDatabaseWithRetry() {
       if (!AppDataSource.isInitialized) {
         await AppDataSource.initialize();
       }
-      await AppDataSource.query(
-        "ALTER TABLE group_call_sessions ADD COLUMN IF NOT EXISTS type VARCHAR(20) DEFAULT 'AUDIO'"
-      ).catch(() => {});
       console.log('Database connected');
       return;
     } catch (error: any) {

@@ -2,8 +2,31 @@ import { Router, Response } from 'express';
 import { body, query, param } from 'express-validator';
 import { authenticate, validate, AuthReq } from '../middleware';
 import * as conversationService from './conversation.service';
+import * as groupCalls from './group-call.service';
 
 const router = Router();
+
+router.get('/:conversationId/group-calls/active', authenticate, [param('conversationId').isUUID()], validate,
+  async (req: AuthReq, res: Response) => {
+    try { res.json(await groupCalls.getActiveGroupCall(req.userId!, req.params.conversationId)); }
+    catch (error: any) { res.status(400).json({ message: error.message }); }
+  });
+
+router.post('/:conversationId/group-calls', authenticate,
+  [param('conversationId').isUUID(), body('type').isIn(['AUDIO', 'VIDEO'])], validate,
+  async (req: AuthReq, res: Response) => {
+    try { res.json(await groupCalls.createGroupCall(req.userId!, req.params.conversationId, req.body.type)); }
+    catch (error: any) { res.status(400).json({ message: error.message }); }
+  });
+
+for (const [action, handler] of Object.entries({ join: groupCalls.joinGroupCall, leave: groupCalls.leaveGroupCall, end: groupCalls.endGroupCall })) {
+  router.post(`/:conversationId/group-calls/:callId/${action}`, authenticate,
+    [param('conversationId').isUUID(), param('callId').isUUID()], validate,
+    async (req: AuthReq, res: Response) => {
+      try { res.json(await handler(req.userId!, req.params.conversationId, req.params.callId)); }
+      catch (error: any) { res.status(400).json({ message: error.message }); }
+    });
+}
 
 // 1. Quản lý Conversation cơ bản
 
@@ -675,15 +698,16 @@ router.post('/:conversationId/calls',
   authenticate,
   [
     param('conversationId').isUUID(),
-    body('type').optional().isIn(['AUDIO']),
+    body('type').isIn(['AUDIO', 'VIDEO']),
   ],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
+      const { type } = req.body;
       const result = await conversationService.startCall(
         req.userId!,
         req.params.conversationId,
-        'AUDIO'
+        type
       );
       res.status(201).json(result);
     } catch (e: any) {
@@ -807,119 +831,6 @@ router.post('/:conversationId/calls/:callId/reject',
   }
 );
 
-// 5.7 Group Call (SFU-based)
-
-// 5.7.1 Tạo group call session
-router.post('/:conversationId/group-calls',
-  authenticate,
-  [
-    param('conversationId').isUUID(),
-    body('type').optional().isIn(['AUDIO']),
-  ],
-  validate,
-  async (req: AuthReq, res: Response) => {
-    try {
-      const result = await conversationService.createGroupCallSession(
-        req.userId!,
-        req.params.conversationId,
-        'AUDIO'
-      );
-      res.status(201).json(result);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  }
-);
-
-// 5.7.2 Tham gia group call
-router.post('/:conversationId/group-calls/:sessionId/join',
-  authenticate,
-  [
-    param('conversationId').isUUID(),
-    param('sessionId').isUUID(),
-  ],
-  validate,
-  async (req: AuthReq, res: Response) => {
-    try {
-      const result = await conversationService.joinGroupCallSession(
-        req.userId!,
-        req.params.conversationId,
-        req.params.sessionId
-      );
-      res.json(result);
-    } catch (e: any) {
-      res.status(403).json({ message: e.message });
-    }
-  }
-);
-
-// 5.7.3 Rời group call
-router.post('/:conversationId/group-calls/:sessionId/leave',
-  authenticate,
-  [
-    param('conversationId').isUUID(),
-    param('sessionId').isUUID(),
-  ],
-  validate,
-  async (req: AuthReq, res: Response) => {
-    try {
-      const result = await conversationService.leaveGroupCallSession(
-        req.userId!,
-        req.params.conversationId,
-        req.params.sessionId
-      );
-      res.json(result);
-    } catch (e: any) {
-      res.status(403).json({ message: e.message });
-    }
-  }
-);
-
-// 5.7.4 Kết thúc group call
-router.post('/:conversationId/group-calls/:sessionId/end',
-  authenticate,
-  [
-    param('conversationId').isUUID(),
-    param('sessionId').isUUID(),
-  ],
-  validate,
-  async (req: AuthReq, res: Response) => {
-    try {
-      const result = await conversationService.endGroupCallSession(
-        req.userId!,
-        req.params.conversationId,
-        req.params.sessionId
-      );
-      res.json(result);
-    } catch (e: any) {
-      res.status(403).json({ message: e.message });
-    }
-  }
-);
-
-// 5.7.5 Lấy thông tin group call đang active
-router.get('/:conversationId/group-calls/active',
-  authenticate,
-  [
-    param('conversationId').isUUID(),
-  ],
-  validate,
-  async (req: AuthReq, res: Response) => {
-    try {
-      const result = await conversationService.getGroupCallSession(
-        req.userId!,
-        req.params.conversationId
-      );
-      if (!result) {
-        return res.status(404).json({ message: 'No active group call' });
-      }
-      res.json(result);
-    } catch (e: any) {
-      res.status(400).json({ message: e.message });
-    }
-  }
-);
-
 // 6. Các chức năng khác
 
 // 6.1 Đánh dấu đã đọc
@@ -927,15 +838,17 @@ router.post('/:conversationId/read',
   authenticate,
   [
     param('conversationId').isUUID(),
+    body('messageId').optional().isUUID(),
   ],
   validate,
   async (req: AuthReq, res: Response) => {
     try {
-      await conversationService.markAsRead(
+      const result = await conversationService.markAsRead(
         req.userId!,
-        req.params.conversationId
+        req.params.conversationId,
+        req.body.messageId,
       );
-      res.json({ message: 'Conversation marked as read' });
+      res.json(result);
     } catch (e: any) {
       res.status(400).json({ message: e.message });
     }

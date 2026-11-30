@@ -1,6 +1,6 @@
 # Zaho Chat — Hệ Thống Tin Nhắn Tức Thời Phân Tán (Microservices)
 
-> **Đồ án môn học Lập trình WWW (Java) — Nhóm 10 | Lớp DHKTPM18CTT**  
+> **Đồ án môn học Lập trình WWW (Java) — Nhóm 10 | Lớp DHKTPM18CTT**
 > Kiến trúc Microservices kết hợp Spring Boot 3.4 (Java 21), Node.js/TypeScript, Mediasoup SFU WebRTC, Redis, RabbitMQ và MariaDB.
 
 ---
@@ -10,11 +10,12 @@
 | Service / Container | Công nghệ | Cổng (Nội bộ / Public) | Vai trò chính |
 | :--- | :--- | :--- | :--- |
 | **`nginx`** | Nginx 1.27 Alpine | `80` / `4321` | Reverse Proxy & Ingress (`/api`, `/graphql`, `/ws`, `/api-docs`) |
-| **`api-gateway`** | Node.js / Express / Apollo | `3000` | JWT Auth Filter, Redis Rate Limiter, GraphQL, Swagger UI (`/api-docs`) |
+| **`api-gateway`** | Node.js / Express / Apollo | `3000` | JWT Auth Filter, In-memory Rate Limiter, GraphQL, Swagger UI (`/api-docs`) |
 | **`auth-service`** | Node.js / TypeScript | `3001` | Đăng ký, Đăng nhập, OTP Email, JWT, Quản lý User & Bạn bè |
 | **`chat-service`** | Node.js / TypeScript | `3003` | Hội thoại 1-1 & Nhóm, Tin nhắn, Ghim, Poll bình chọn, Cloud Files, Group Settings |
 | **`realtime-service`** | **Java 21 / Spring Boot 3.4** | `8080` | STOMP WebSocket (`/ws`), Presence, Typing, Báo hiệu WebRTC 1-1 |
 | **`ai-chatbot-service`**| **Java 21 / Spring Boot 3.4 + Spring AI** | `3005` | Trợ lý ảo **ZAi**, tóm tắt hội thoại nhóm, gợi ý trả lời |
+| **`sfu-service`** | Node.js / Mediasoup | `4000`, media `40000–40099` UDP/TCP | Gọi thoại/video nhóm, định tuyến media WebRTC |
 | **`coturn`** | Coturn | `3478, 5349` (Host) | STUN/TURN Server hỗ trợ NAT Traversal cho WebRTC 1-1 |
 | **`mariadb` (x3)** | MariaDB 11 | `3306` | Database-per-Service: `auth_service`, `chat_service`, `ai_chatbot_service` |
 | **`redis`** | Redis 7 Alpine | `6379` | Presence cache, Pub/Sub, Rate limit store, SFU state |
@@ -68,13 +69,13 @@ Truy cập ứng dụng tại **`http://localhost:3000`**.
 
 ## 3. Tài liệu API (Swagger / OpenAPI & Postman)
 
-* **Swagger UI (Tổng hợp qua API Gateway):**  
+* **Swagger UI (Tổng hợp qua API Gateway):**
   `http://localhost:4321/api-docs`
 * **OpenAPI 3.0 Spec:** [`docs/openapi.yaml`](./docs/openapi.yaml)
 * **Spring Boot Swagger UI (Java Services):**
   * `realtime-service`: `http://realtime-service:8080/swagger-ui.html` (nội bộ)
   * `ai-chatbot-service`: `http://ai-chatbot-service:3005/swagger-ui.html` (nội bộ)
-* **Postman Collection:**  
+* **Postman Collection:**
   Import file [`docs/Zaho_Chat_API.postman_collection.json`](./docs/Zaho_Chat_API.postman_collection.json) vào Postman để test đầy đủ cả Happy Path và Error Cases (`400`, `401`, `403`, `404`, `409`).
 
 ---
@@ -93,3 +94,31 @@ cd auth-service && npm test
 cd ../chat-service && npm test
 cd ../api-gateway && npm test
 ```
+
+## 5. Cuộc gọi thoại/video
+
+Hỗ trợ gọi thoại/video 1-1 và nhóm. `sfu-service` chạy mặc định; Coturn dùng profile `calls`. Các tunnel dùng profile `cloudflare` hoặc `ngrok`.
+
+Tài khoản mẫu: `nguyenvana@example.com` hoặc `tranthingb@example.com`, mật khẩu `password123`.
+
+## Group calls
+
+`docker compose up -d --build` includes `sfu-service`. The browser uses
+`/api/conversations/:id/group-calls`, `/api/sfu/rooms`, and `/sfu/ws` through Nginx.
+Only members who joined the active session can access its media resources.
+
+For participants on other devices, set `SFU_ANNOUNCED_IP` in `Backend/.env` to
+the server IP reachable by those devices. The default `127.0.0.1` is for browsers
+on the Docker host. Publish/forward `SFU_MEDIA_PORT_MIN`–`SFU_MEDIA_PORT_MAX`
+(default `40000`–`40099`) for UDP and TCP. HTTP tunnels carry signaling; media
+still needs these reachable ports. The browser needs HTTPS or localhost for
+microphone and camera access.
+
+The SFU uses separate send/receive transports and resumes consumers after the
+browser creates them, following the [mediasoup signaling documentation](https://mediasoup.org/documentation/v3/communication-between-client-and-server/).
+
+Run `node tests/run-chat-regressions.cjs` from `Backend` with the Compose stack
+running. It uses isolated fixture users and conversations, checks read cursors,
+duplicate events, group sessions, SFU producers/consumers and access control,
+then removes its database fixtures. Frontend read-state checks run with Node 22+
+using `node --test tests/read-state.test.mjs` from `Frontend_web`.

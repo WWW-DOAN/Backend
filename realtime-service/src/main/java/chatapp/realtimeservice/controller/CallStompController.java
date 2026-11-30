@@ -9,6 +9,7 @@ import org.springframework.stereotype.Controller;
 
 import java.security.Principal;
 import java.util.Map;
+import java.util.HashMap;
 
 @Controller
 public class CallStompController {
@@ -32,7 +33,7 @@ public class CallStompController {
             return;
         }
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "offer",
             "sender_id", userId,
             "sdp", sdp
@@ -52,7 +53,7 @@ public class CallStompController {
             return;
         }
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "answer",
             "sender_id", userId,
             "sdp", sdp
@@ -72,7 +73,7 @@ public class CallStompController {
             return;
         }
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "ice-candidate",
             "sender_id", userId,
             "candidate", candidate
@@ -91,7 +92,7 @@ public class CallStompController {
             return;
         }
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "hangup",
             "sender_id", userId
         ));
@@ -109,7 +110,7 @@ public class CallStompController {
             return;
         }
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "ready",
             "sender_id", userId
         ));
@@ -129,12 +130,20 @@ public class CallStompController {
         boolean audioMuted = Boolean.TRUE.equals(payload.get("audio_muted"));
         boolean videoMuted = Boolean.TRUE.equals(payload.get("video_muted"));
 
-        messageBroadcastService.broadcastCallSignal(conversationId, Map.of(
+        broadcastSignal(conversationId, payload, Map.of(
             "type", "media-state",
             "sender_id", userId,
             "audio_muted", audioMuted,
             "video_muted", videoMuted
         ));
+    }
+
+    private void broadcastSignal(String conversationId, Map<String, Object> payload, Map<String, Object> signal) {
+        Map<String, Object> scopedSignal = new HashMap<>(signal);
+        scopedSignal.put("conversation_id", conversationId);
+        String callId = getString(payload, "call_id");
+        if (callId != null && !callId.isBlank()) scopedSignal.put("call_id", callId);
+        messageBroadcastService.broadcastCallSignal(conversationId, scopedSignal);
     }
 
     private String getString(Map<String, Object> map, String key) {

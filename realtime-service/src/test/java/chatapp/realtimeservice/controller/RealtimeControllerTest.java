@@ -1,7 +1,7 @@
 package chatapp.realtimeservice.controller;
 
 import chatapp.realtimeservice.dto.ApiResponse;
-import chatapp.realtimeservice.dto.GroupCallNotificationRequest;
+import chatapp.realtimeservice.dto.CallNotificationRequest;
 import chatapp.realtimeservice.dto.HealthCheckResponse;
 import chatapp.realtimeservice.dto.MessageNotificationRequest;
 import chatapp.realtimeservice.service.MessageBroadcastService;
@@ -83,10 +83,11 @@ class RealtimeControllerTest {
 
     @Test
     void notifyGroupCallStartedReturns401WithoutValidKey() {
-        GroupCallNotificationRequest req = new GroupCallNotificationRequest(
-                "sess-1", "conv-1", "sfu_room_1", "u1", "u1", "VIDEO", "Alice", null, List.of("u1", "u2")
+        CallNotificationRequest req = new CallNotificationRequest(
+                "call-1", "conv-1", "u1", "VIDEO", "incoming_group_call", "Alice", null, List.of("u1", "u2")
         );
-        ResponseEntity<ApiResponse<Void>> response = controller.notifyGroupCallStarted(req, null);
+        ResponseEntity<ApiResponse<Void>> response = controller.notifyCallStarted(req, null);
         assertEquals(HttpStatus.UNAUTHORIZED, response.getStatusCode());
+        verifyNoInteractions(messageBroadcastService);
     }
 }

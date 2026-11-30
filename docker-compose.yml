@@ -157,6 +157,8 @@ services:
       dockerfile: ./chat-service/Dockerfile
     restart: "no"
     depends_on:
+      auth-service:
+        condition: service_healthy
       mariadb-chat:
         condition: service_healthy
     environment:
@@ -205,7 +207,8 @@ services:
       CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
       # Kết nối tới realtime-service để push notification
       REALTIME_SERVICE_URL: http://realtime-service:8080
-      INTERNAL_API_KEY: ktpm-internal-secret-key-2024
+      SFU_SERVICE_URL: http://sfu-service:4000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       # Cloudinary
       CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME}
       CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY}
@@ -303,10 +306,12 @@ services:
       PORT: 3000
       NODE_ENV: production
       JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       AUTH_SERVICE_URL: http://auth-service:3001
       CHAT_SERVICE_URL: http://chat-service:3003
       CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
       REALTIME_SERVICE_URL: http://realtime-service:8080
+      SFU_SERVICE_URL: http://sfu-service:4000
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       REDIS_PASSWORD: ""
@@ -328,6 +333,34 @@ services:
       timeout: 5s
       retries: 5
 
+  sfu-service:
+    build:
+      context: ./sfu-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      chat-service:
+        condition: service_healthy
+    environment:
+      SFU_PORT: 4000
+      SFU_LISTEN_IP: 0.0.0.0
+      SFU_ANNOUNCED_IP: ${SFU_ANNOUNCED_IP:-127.0.0.1}
+      SFU_MEDIA_PORT_MIN: ${SFU_MEDIA_PORT_MIN:-40000}
+      SFU_MEDIA_PORT_MAX: ${SFU_MEDIA_PORT_MAX:-40099}
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
+      CHAT_SERVICE_URL: http://chat-service:3003
+    expose:
+      - "4000"
+    ports:
+      - "${SFU_MEDIA_PORT_MIN:-40000}-${SFU_MEDIA_PORT_MAX:-40099}:${SFU_MEDIA_PORT_MIN:-40000}-${SFU_MEDIA_PORT_MAX:-40099}/udp"
+      - "${SFU_MEDIA_PORT_MIN:-40000}-${SFU_MEDIA_PORT_MAX:-40099}:${SFU_MEDIA_PORT_MIN:-40000}-${SFU_MEDIA_PORT_MAX:-40099}/tcp"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   nginx:
     image: nginx:1.27-alpine
     restart: unless-stopped
@@ -335,6 +368,8 @@ services:
       api-gateway:
         condition: service_healthy
       realtime-service:
+        condition: service_healthy
+      sfu-service:
         condition: service_healthy
     ports:
       - "${NGINX_HTTP_PORT:-4321}:80"
@@ -347,6 +382,7 @@ services:
       retries: 5
 
   coturn:
+    profiles: ["calls"]
     image: instrumentisto/coturn:latest
     restart: unless-stopped
     network_mode: host
@@ -359,6 +395,7 @@ services:
       - "5349/udp"
 
   cloudflared:
+    profiles: ["cloudflare"]
     image: cloudflare/cloudflared:latest
     restart: unless-stopped
     command: tunnel --no-autoupdate run --token ${CLOUDFLARE_TUNNEL_TOKEN}
@@ -367,6 +404,7 @@ services:
         condition: service_healthy
 
   ngrok:
+    profiles: ["ngrok"]
     image: ngrok/ngrok:latest
     restart: unless-stopped
     environment:

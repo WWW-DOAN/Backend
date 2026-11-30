@@ -12,24 +12,15 @@ interface AuthUser {
 
 async function fetchUsers(): Promise<AuthUser[]> {
   const authUrl = process.env.AUTH_SERVICE_URL || 'http://auth-service:3001';
-  try {
-    // Fetch all users individually via known IDs
-    // In production, use the /users/batch endpoint
-    const res = await axios.get(`${authUrl}/users/search?q=a&limit=100`, {
-      timeout: 5000,
-      headers: { accept: 'application/json' },
-    });
-    return res.data?.data || [];
-  } catch {
-    // Fallback: return mock users matching auth-service seed.ts
-    return [
-      { id: '00000000-0000-0000-0000-000000000001', username: 'nguyenvana', displayName: 'Nguyen Van A' },
-      { id: '00000000-0000-0000-0000-000000000002', username: 'tranthingb', displayName: 'Tran Thị B' },
-      { id: '00000000-0000-0000-0000-000000000003', username: 'ledinhc', displayName: 'Lê Đình C' },
-      { id: '00000000-0000-0000-0000-000000000004', username: 'phamthid', displayName: 'Phạm Thị D' },
-      { id: '00000000-0000-0000-0000-000000000005', username: 'hoangvuonge', displayName: 'Hoàng Vượng E' },
-    ];
-  }
+  const res = await axios.get<{ data: AuthUser[] }>(`${authUrl}/users/all`, {
+    timeout: 5000,
+    headers: { accept: 'application/json' },
+  });
+  // Use the real IDs created by auth-service, in the sample users' order.
+  const usersByUsername = new Map(res.data.data.map(user => [user.username, user]));
+  return ['nguyenvana', 'tranthingb', 'ledinhc', 'phamthid', 'hoangvuonge']
+    .map(username => usersByUsername.get(username))
+    .filter((user): user is AuthUser => user !== undefined);
 }
 
 async function seed() {

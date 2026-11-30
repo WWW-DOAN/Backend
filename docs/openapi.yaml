@@ -304,9 +304,20 @@ paths:
           name: conversationId
           required: true
           schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type]
+              properties:
+                type:
+                  type: string
+                  enum: [AUDIO, VIDEO]
       responses:
-        '201':
-          description: Khởi tạo phiên gọi nhóm thành công
+        '200':
+          description: Khởi tạo hoặc tham gia phiên gọi nhóm đang hoạt động
         '400':
           description: Chỉ hỗ trợ cho hội thoại nhóm
   /api/conversations/{conversationId}/group-calls/active:
@@ -321,9 +332,7 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: Có cuộc gọi đang hoạt động
-        '404':
-          description: Không có cuộc gọi đang hoạt động
+          description: Thông tin cuộc gọi đang hoạt động, hoặc null nếu không có
   /api/chatbot/ask:
     post:
       tags: [AI Chatbot ZAi]

@@ -86,14 +86,22 @@ async function handleMessageSent(event: any): Promise<void> {
   const preview = formatPreview(content, attachments);
   const createdAtDate = new Date(createdAt);
 
-  // 1. Update read model (conversation_summaries) with atomic unreadCount increment
-  //    - Sender: update metadata only, don't increment unread
-  //    - Others: update metadata + atomic unreadCount += 1
+  // Serialize summary updates with read acknowledgements using the member lock.
   await Promise.allSettled(
-    resolvedMemberIds.map(async (memberId: string) => {
-      const isSender = memberId === senderId;
-      const repo = summaryRepo();
+    resolvedMemberIds.map((memberId: string) => AppDataSource.transaction(async (manager) => {
+      await manager.getRepository(ConversationMember).findOneOrFail({
+        where: { userId: memberId, conversationId }, lock: { mode: 'pessimistic_write' },
+      });
+      const repo = manager.getRepository(ConversationSummary);
       const existing = await repo.findOneBy({ userId: memberId, conversationId });
+      // Recompute from the persisted cursor: retries and delayed events must not
+      // count an already-read message again.
+      const unreadCount = await manager.getRepository(Message).createQueryBuilder('m')
+        .innerJoin(ConversationMember, 'member', 'member.conversation_id = m.conversation_id AND member.user_id = :memberId', { memberId })
+        .where('m.conversation_id = :conversationId AND m.sender_id != :memberId', { conversationId, memberId })
+        .andWhere('(member.last_read_at IS NULL OR m.created_at > member.last_read_at)')
+        .andWhere("m.content_type != 'SYSTEM'")
+        .getCount();
 
       if (existing) {
         await repo
@@ -108,7 +116,7 @@ async function handleMessageSent(event: any): Promise<void> {
             conversationType: conversationType || undefined,
             conversationTitle: conversationTitle || undefined,
             conversationAvatar: conversationAvatar || undefined,
-            unreadCount: () => `unread_count ${isSender ? '+ 0' : '+ 1'}`,
+            unreadCount,
           })
           .where('user_id = :userId AND conversation_id = :conversationId', {
             userId: memberId,
@@ -127,10 +135,10 @@ async function handleMessageSent(event: any): Promise<void> {
           conversationType: conversationType || undefined,
           conversationTitle: conversationTitle || undefined,
           conversationAvatar: conversationAvatar || undefined,
-          unreadCount: isSender ? 0 : 1,
+          unreadCount,
         }, ['userId', 'conversationId']);
       }
-    })
+    }))
   );
 
   // 2. Cache message in Redis read model (non-blocking)
