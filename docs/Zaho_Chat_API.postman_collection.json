@@ -1,0 +1,261 @@
+{
+  "info": {
+    "name": "Zaho Chat Microservices API (Nhóm 10 - WWW Java)",
+    "_postman_id": "9f8d7c6b-5a4e-3d2c-1b0a-zaho2026n10",
+    "description": "Bộ Postman Collection kiểm thử toàn bộ API của hệ thống Zaho Chat (bao gồm Happy Path và các trường hợp lỗi 400/401/403/404/409).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4321" },
+    { "key": "accessToken", "value": "" },
+    { "key": "refreshToken", "value": "" },
+    { "key": "conversationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "0. System & Swagger",
+      "item": [
+        {
+          "name": "Health Check",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status code is 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Status is ok', () => pm.expect(pm.response.json().status).to.eql('ok'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "1. Auth & Error Cases",
+      "item": [
+        {
+          "name": "Register User (Happy Path)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"testuser_n10\",\n  \"email\": \"testuser_n10@example.com\",\n  \"password\": \"123456\",\n  \"displayName\": \"Test User N10\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/register"
+          }
+        },
+        {
+          "name": "Login (Save Token)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login 200 OK', () => pm.response.to.have.status(200));",
+                  "const json = pm.response.json();",
+                  "if (json.accessToken) pm.collectionVariables.set('accessToken', json.accessToken);",
+                  "if (json.refreshToken) pm.collectionVariables.set('refreshToken', json.refreshToken);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"testuser_n10@example.com\",\n  \"password\": \"123456\"\n}"
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "[ERROR 400] Login - Dữ liệu rỗng / Sai định dạng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"email\": \"not-an-email\", \"password\": \"\" }" },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "[ERROR 401] Login - Sai mật khẩu",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 401 Unauthorized', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{ \"email\": \"testuser_n10@example.com\", \"password\": \"wrongpass\" }" },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        },
+        {
+          "name": "[ERROR 401] Protected Route - Thiếu JWT",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 401 Unauthorized', () => pm.response.to.have.status(401));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/conversations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Conversations, Messages & Polls",
+      "item": [
+        {
+          "name": "Get My Conversations",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const list = pm.response.json().conversations || pm.response.json();",
+                  "if (Array.isArray(list) && list.length > 0) pm.collectionVariables.set('conversationId', list[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/conversations"
+          }
+        },
+        {
+          "name": "[ERROR 404] Get Non-existent Conversation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 403 or 404', () => pm.expect(pm.response.code).to.be.oneOf([403, 404]));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/conversations/00000000-0000-0000-0000-000000000000"
+          }
+        },
+        {
+          "name": "Send Text Message",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"content\": \"Test message from Postman\", \"type\": \"TEXT\" }" },
+            "url": "{{baseUrl}}/api/conversations/{{conversationId}}/messages"
+          }
+        },
+        {
+          "name": "[ERROR 400] Create Poll - Ít hơn 2 lựa chọn",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"question\": \"Poll lỗi?\", \"options\": [\"Chỉ 1 lựa chọn\"] }" },
+            "url": "{{baseUrl}}/api/conversations/{{conversationId}}/polls"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Group Calls & SFU Mediasoup",
+      "item": [
+        {
+          "name": "Get SFU Stats",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/sfu/rooms"
+          }
+        },
+        {
+          "name": "Get Active Group Call",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }],
+            "url": "{{baseUrl}}/api/conversations/{{conversationId}}/group-calls/active"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. AI Chatbot (ZAi - Spring AI)",
+      "item": [
+        {
+          "name": "Ask ZAi",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"prompt\": \"Xin chào ZAi, bạn làm được gì?\" }" },
+            "url": "{{baseUrl}}/api/chatbot/ask"
+          }
+        },
+        {
+          "name": "[ERROR 400] Ask ZAi - Prompt rỗng",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": ["pm.test('Returns 400 Bad Request', () => pm.response.to.have.status(400));"]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{ \"prompt\": \"\" }" },
+            "url": "{{baseUrl}}/api/chatbot/ask"
+          }
+        }
+      ]
+    }
+  ]
+}

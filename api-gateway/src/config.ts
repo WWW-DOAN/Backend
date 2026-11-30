@@ -9,6 +9,7 @@ export const config = {
     chat: process.env.CHAT_SERVICE_URL || 'http://localhost:3003',
     chatbot: process.env.CHATBOT_SERVICE_URL || 'http://localhost:3005',
     realtime: process.env.REALTIME_SERVICE_URL || 'http://localhost:8080',
+    sfu: process.env.SFU_SERVICE_URL || 'http://localhost:4000',
   },
   redis: {
     host: process.env.REDIS_HOST || 'localhost',

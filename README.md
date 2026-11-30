@@ -1,136 +1,96 @@
-# Zalo Chat Application
+# Zaho Chat — Hệ Thống Tin Nhắn Tức Thời Phân Tán (Microservices)
 
-## Tổng quan
+> **Đồ án môn học Lập trình WWW (Java) — Nhóm 10 | Lớp DHKTPM18CTT**  
+> Kiến trúc Microservices kết hợp Spring Boot 3.4 (Java 21), Node.js/TypeScript, Mediasoup SFU WebRTC, Redis, RabbitMQ và MariaDB.
 
-Ứng dụng chat Zalo-like với các tính năng:
-- Chat nhắn tin cá nhân và nhóm
-- Pin/Unpin tin nhắn
-- Gọi thoại/gọi video
-- Quản lý bạn bè
-- Tìm kiếm người dùng
+---
 
-## Yêu cầu
+## 1. Kiến trúc & Các Service Thành Phần (13+ Containers)
 
-- Node.js 20+
-- Docker & Docker Compose
-- MySQL (MariaDB)
-- Redis
-- RabbitMQ
+| Service / Container | Công nghệ | Cổng (Nội bộ / Public) | Vai trò chính |
+| :--- | :--- | :--- | :--- |
+| **`nginx`** | Nginx 1.27 Alpine | `80` / `4321` | Reverse Proxy & Ingress (`/api`, `/graphql`, `/ws`, `/sfu`, `/api-docs`) |
+| **`api-gateway`** | Node.js / Express / Apollo | `3000` | JWT Auth Filter, Redis Rate Limiter, GraphQL, Swagger UI (`/api-docs`) |
+| **`auth-service`** | Node.js / TypeScript | `3001` | Đăng ký, Đăng nhập, OTP Email, JWT, Quản lý User & Bạn bè |
+| **`chat-service`** | Node.js / TypeScript | `3003` | Hội thoại 1-1 & Nhóm, Tin nhắn, Ghim, Poll bình chọn, Cloud Files, Group Settings |
+| **`realtime-service`** | **Java 21 / Spring Boot 3.4** | `8080` | STOMP WebSocket (`/ws`), Presence, Typing, Báo hiệu WebRTC 1-1 & SFU |
+| **`ai-chatbot-service`**| **Java 21 / Spring Boot 3.4 + Spring AI** | `3005` | Trợ lý ảo **ZAi**, tóm tắt hội thoại nhóm, gợi ý trả lời |
+| **`sfu-service`** | Node.js 20 / Mediasoup v3 | `4000` / `40000-40099/udp` | WebRTC Selective Forwarding Unit cho gọi thoại/video nhóm |
+| **`coturn`** | Coturn | `3478, 5349` (Host) | STUN/TURN Server hỗ trợ NAT Traversal cho WebRTC |
+| **`mariadb` (x3)** | MariaDB 11 | `3306` | Database-per-Service: `auth_service`, `chat_service`, `ai_chatbot_service` |
+| **`redis`** | Redis 7 Alpine | `6379` | Presence cache, Pub/Sub, Rate limit store, SFU state |
+| **`rabbitmq`** | RabbitMQ 3 Management | `5672` / `15672` | AMQP Event Bus (`user.created`, `chat.events`) |
 
-## Cài đặt
+---
 
-### 1. Clone và cài đặt Backend
+## 2. Hướng dẫn Cài đặt & Chạy Nhanh (Clone & Run)
 
+### Yêu cầu môi trường
+- **Docker** & **Docker Compose** (khuyên dùng Docker Desktop 4.x+)
+- **Node.js 20+** (nếu chạy `Frontend_Web` ở máy local)
+- **Java 21 + Maven** (chỉ cần nếu chạy unit test Java bên ngoài Docker)
+
+### Bước 1: Clone repository & cấu hình biến môi trường
 ```bash
+git clone https://github.com/WWW-DOAN/Backend.git
 cd Backend
 cp .env.example .env
-# Chỉnh sửa .env với các giá trị phù hợp
-docker-compose up -d
+```
+*(Các giá trị mặc định trong `.env.example` như DB password, JWT secret, RabbitMQ, Redis đã được cấu hình sẵn để chạy ngay ở môi trường local. Điền thêm `CLOUDINARY_*` hoặc `AI_API_KEY` nếu muốn test upload ảnh/ZAi).*
+
+### Bước 2: Khởi động toàn bộ Backend bằng Docker Compose
+```bash
+docker compose up -d --build
+```
+Hệ thống sẽ tự động:
+1. Khởi tạo 3 database MariaDB (`auth_service`, `chat_service`, `ai_chatbot_service`), Redis và RabbitMQ.
+2. Chạy `auth-service-db-init` và `chat-service-db-init` để tạo bảng và nạp dữ liệu mẫu (seed data).
+3. Khởi động toàn bộ các microservice và Nginx tại `http://localhost:4321`.
+
+Kiểm tra trạng thái các container và healthcheck:
+```bash
+docker compose ps
+curl http://localhost:4321/health
 ```
 
-### 2. Cài đặt Frontend
-
+### Bước 3: Khởi động Frontend (`Frontend_Web`)
 ```bash
-cd Frontend_Web
+git clone https://github.com/WWW-DOAN/Frontend_web.git
+cd Frontend_web
 npm install
+# Tạo file .env với:
+# NEXT_PUBLIC_API_BASE_URL=http://localhost:4321
+# NEXT_PUBLIC_SOCKET_URL=http://localhost:4321
 npm run dev
 ```
+Truy cập ứng dụng tại **`http://localhost:3000`**.
 
-## Hướng dẫn sử dụng
+---
 
-### Đăng ký tài khoản mới
+## 3. Tài liệu API (Swagger / OpenAPI & Postman)
 
-1. Mở trình duyệt tại `http://localhost:3000`
-2. Click "Đăng ký" 
-3. Điền thông tin:
-   - **Tên đăng nhập**: Ít nhất 3 ký tự
-   - **Email**: Địa chỉ email hợp lệ
-   - **Mật khẩu**: Ít nhất 6 ký tự
-   - **Tên hiển thị**: Tên sẽ hiển thị trong chat
+* **Swagger UI (Tổng hợp qua API Gateway):**  
+  `http://localhost:4321/api-docs`
+* **OpenAPI 3.0 Spec:** [`docs/openapi.yaml`](./docs/openapi.yaml)
+* **Spring Boot Swagger UI (Java Services):**
+  * `realtime-service`: `http://realtime-service:8080/swagger-ui.html` (nội bộ)
+  * `ai-chatbot-service`: `http://ai-chatbot-service:3005/swagger-ui.html` (nội bộ)
+* **Postman Collection:**  
+  Import file [`docs/Zaho_Chat_API.postman_collection.json`](./docs/Zaho_Chat_API.postman_collection.json) vào Postman để test đầy đủ cả Happy Path và Error Cases (`400`, `401`, `403`, `404`, `409`).
 
-### Đăng nhập
+---
 
-1. Click "Đăng nhập"
-2. Nhập **email** và **mật khẩu** đã đăng ký
-3. Click nút đăng nhập
+## 4. Kiểm thử Tự động (Unit & Integration Tests)
 
-### Tạo cuộc trò chuyện mới
-
-1. Click vào icon "Tin nhắn mới" (dấu +)
-2. Tìm kiếm người dùng theo tên hoặc email
-3. Chọn người để bắt đần chat
-
-### Tạo nhóm chat
-
-1. Click vào icon "Tin nhắn mới"
-2. Click "Tạo nhóm"
-3. Chọn thành viên từ danh sách bạn bè
-4. Đặt tên nhóm và tạo
-
-### Pin tin nhắn
-
-1. Click chuột phải vào tin nhắn
-2. Chọn "Ghim" để ghim tin nhắn lên đầu
-3. Để bỏ ghim, click chuột phải và chọn "Bỏ ghim"
-
-## API Endpoints
-
-### Authentication
-- `POST /api/auth/register` - Đăng ký
-- `POST /api/auth/login` - Đăng nhập
-- `POST /api/auth/refresh` - Refresh token
-- `POST /api/auth/change-password` - Đổi mật khẩu
-
-### Conversations
-- `GET /api/conversations` - Danh sách cuộc trò chuyện
-- `POST /api/conversations` - Tạo cuộc trò chuyện
-- `GET /api/conversations/:id` - Chi tiết cuộc trò chuyện
-- `DELETE /api/conversations/:id` - Xóa nhóm
-
-### Messages
-- `GET /api/conversations/:id/messages` - Danh sách tin nhắn
-- `POST /api/conversations/:id/messages` - Gửi tin nhắn
-- `DELETE /api/messages/:convId/:createdAt/:msgId` - Xóa tin nhắn
-- `POST /api/conversations/:id/:createdAt/:msgId/pin` - Ghim tin nhắn
-- `DELETE /api/conversations/:id/:createdAt/:msgId/pin` - Bỏ ghim tin nhắn
-- `GET /api/conversations/:id/pins` - Danh sách tin nhắn đã ghim
-
-### Friends
-- `GET /api/friends` - Danh sách bạn bè
-- `GET /api/friends/requests/pending` - Lời mời kết bạn
-- `POST /api/friends/requests` - Gửi lời mời kết bạn
-- `PUT /api/friends/requests/:id` - Chấp nhận/Từ chối
-
-## Cấu trúc dự án
-
-```
-Backend/
-├── api-gateway/     # API Gateway (Port 4321)
-├── auth-service/    # Auth Service (Port 3001)
-├── chat-service/    # Chat Service (Port 3003)
-└── realtime-service/ # Realtime Service (Port 8080)
-
-Frontend_Web/
-├── src/
-│   ├── app/         # Next.js pages
-│   ├── common/     # Shared code (services, hooks, stores)
-│   └── components/ # Reusable components
+### Java Spring Boot Services
+```bash
+cd realtime-service && mvn test
+cd ../ai-chatbot-service && mvn test
 ```
 
-## Giải quyết vấn đề
-
-### Không thể đăng nhập
-- Kiểm tra backend đang chạy: `docker ps`
-- Kiểm tra logs: `docker logs <container-name>`
-
-### Tin nhắn không gửi được
-- Kiểm tra kết nối WebSocket
-- Kiểm tra logs của chat-service
-
-### Lỗi kết nối database
-- Kiểm tra MariaDB đang chạy: `docker ps | grep mariadb`
-- Kiểm tra biến môi trường DB trong .env
-
-## License
-
-MIT
+### Node.js / TypeScript Services
+```bash
+cd auth-service && npm test
+cd ../chat-service && npm test
+cd ../api-gateway && npm test
+```

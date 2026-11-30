@@ -1,0 +1,352 @@
+openapi: 3.0.3
+info:
+  title: Zaho Chat Microservices API
+  version: 1.0.0
+  description: |
+    Tài liệu OpenAPI 3.0 tổng hợp cho hệ thống tin nhắn tức thời Zaho Chat (Nhóm 10 - Lập trình WWW Java).
+    Tất cả các request đi qua Nginx (:4321) -> API Gateway (:3000) -> Microservices tương ứng.
+servers:
+  - url: http://localhost:4321
+    description: Local Docker Host (Nginx Ingress)
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Validation failed
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: alice@example.com
+        password:
+          type: string
+          minLength: 6
+          example: "123456"
+    RegisterRequest:
+      type: object
+      required: [username, email, password, displayName]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          example: alice
+        email:
+          type: string
+          format: email
+          example: alice@example.com
+        password:
+          type: string
+          minLength: 6
+          example: "123456"
+        displayName:
+          type: string
+          example: Alice Nguyen
+    CreateConversationRequest:
+      type: object
+      required: [type, memberIds]
+      properties:
+        type:
+          type: string
+          enum: [DIRECT, GROUP]
+        name:
+          type: string
+          example: Nhóm Đồ Án WWW
+        memberIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+    SendMessageRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          example: Xin chào cả nhóm!
+        type:
+          type: string
+          enum: [TEXT, IMAGE, FILE, AUDIO, VIDEO]
+          default: TEXT
+    CreatePollRequest:
+      type: object
+      required: [question, options]
+      properties:
+        question:
+          type: string
+          example: Hôm nay họp lúc mấy giờ?
+        options:
+          type: array
+          minItems: 2
+          items:
+            type: string
+          example: ["19:00", "20:00", "21:00"]
+        allowMultiple:
+          type: boolean
+          default: false
+    ChatbotAskRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          example: Tóm tắt nội dung cuộc họp hôm nay
+        conversationId:
+          type: string
+          format: uuid
+paths:
+  /health:
+    get:
+      tags: [System]
+      summary: Kiểm tra trạng thái API Gateway & các dịch vụ
+      responses:
+        '200':
+          description: Hệ thống hoạt động bình thường
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Đăng ký tài khoản mới
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Đăng ký thành công
+        '400':
+          description: Dữ liệu đầu vào không hợp lệ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Email hoặc username đã tồn tại
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Đăng nhập lấy JWT Access Token & Refresh Token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Đăng nhập thành công
+        '400':
+          description: Thiếu email hoặc mật khẩu
+        '401':
+          description: Sai thông tin đăng nhập
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Cấp lại Access Token từ Refresh Token
+      responses:
+        '200':
+          description: Thành công
+        '401':
+          description: Refresh Token không hợp lệ hoặc đã hết hạn
+  /api/users/search:
+    get:
+      tags: [Users]
+      security: [{ BearerAuth: [] }]
+      summary: Tìm kiếm người dùng theo tên hoặc email
+      parameters:
+        - in: query
+          name: q
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Danh sách người dùng khớp từ khóa
+        '401':
+          description: Chưa xác thực
+  /api/friends:
+    get:
+      tags: [Friends]
+      security: [{ BearerAuth: [] }]
+      summary: Lấy danh sách bạn bè
+      responses:
+        '200':
+          description: Thành công
+  /api/friends/requests:
+    post:
+      tags: [Friends]
+      security: [{ BearerAuth: [] }]
+      summary: Gửi lời mời kết bạn
+      responses:
+        '201':
+          description: Đã gửi lời mời
+        '400':
+          description: Không thể kết bạn với chính mình
+        '409':
+          description: Đã là bạn bè hoặc lời mời đã tồn tại
+  /api/conversations:
+    get:
+      tags: [Conversations]
+      security: [{ BearerAuth: [] }]
+      summary: Lấy danh sách hội thoại của người dùng
+      responses:
+        '200':
+          description: Thành công
+    post:
+      tags: [Conversations]
+      security: [{ BearerAuth: [] }]
+      summary: Tạo cuộc trò chuyện 1-1 hoặc Nhóm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateConversationRequest'
+      responses:
+        '201':
+          description: Tạo hội thoại thành công
+        '400':
+          description: Dữ liệu không hợp lệ
+  /api/conversations/{conversationId}:
+    get:
+      tags: [Conversations]
+      security: [{ BearerAuth: [] }]
+      summary: Xem chi tiết cuộc trò chuyện
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Thành công
+        '403':
+          description: Không phải thành viên cuộc trò chuyện
+        '404':
+          description: Không tìm thấy cuộc trò chuyện
+  /api/conversations/{conversationId}/messages:
+    get:
+      tags: [Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Lấy danh sách tin nhắn (có phân trang)
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+        - in: query
+          name: limit
+          schema: { type: integer, default: 30 }
+      responses:
+        '200':
+          description: Thành công
+    post:
+      tags: [Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Gửi tin nhắn mới
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SendMessageRequest'
+      responses:
+        '201':
+          description: Gửi tin nhắn thành công
+        '400':
+          description: Nội dung tin nhắn rỗng
+        '403':
+          description: Bị chặn gửi tin theo cài đặt nhóm
+  /api/conversations/{conversationId}/polls:
+    post:
+      tags: [Polls]
+      security: [{ BearerAuth: [] }]
+      summary: Tạo bình chọn Poll trong nhóm
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePollRequest'
+      responses:
+        '201':
+          description: Tạo poll thành công
+        '400':
+          description: Thiếu câu hỏi hoặc ít hơn 2 lựa chọn
+  /api/conversations/{conversationId}/group-calls:
+    post:
+      tags: [Calls & SFU]
+      security: [{ BearerAuth: [] }]
+      summary: Khởi tạo phiên gọi nhóm SFU
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: Khởi tạo phiên gọi nhóm thành công
+        '400':
+          description: Chỉ hỗ trợ cho hội thoại nhóm
+  /api/conversations/{conversationId}/group-calls/active:
+    get:
+      tags: [Calls & SFU]
+      security: [{ BearerAuth: [] }]
+      summary: Lấy thông tin cuộc gọi nhóm đang diễn ra
+      parameters:
+        - in: path
+          name: conversationId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Có cuộc gọi đang hoạt động
+        '404':
+          description: Không có cuộc gọi đang hoạt động
+  /api/sfu/rooms:
+    get:
+      tags: [Calls & SFU]
+      security: [{ BearerAuth: [] }]
+      summary: Thống kê các phòng SFU Mediasoup đang hoạt động
+      responses:
+        '200':
+          description: Thành công
+        '401':
+          description: Thiếu JWT hợp lệ
+  /api/chatbot/ask:
+    post:
+      tags: [AI Chatbot ZAi]
+      security: [{ BearerAuth: [] }]
+      summary: Hỏi đáp trực tiếp với trợ lý AI ZAi (Spring AI)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatbotAskRequest'
+      responses:
+        '200':
+          description: Phản hồi từ ZAi
+        '400':
+          description: Prompt rỗng

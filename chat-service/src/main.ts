@@ -93,6 +93,9 @@ async function initDatabaseWithRetry() {
       if (!AppDataSource.isInitialized) {
         await AppDataSource.initialize();
       }
+      await AppDataSource.query(
+        "ALTER TABLE group_call_sessions ADD COLUMN IF NOT EXISTS type VARCHAR(20) DEFAULT 'AUDIO'"
+      ).catch(() => {});
       console.log('Database connected');
       return;
     } catch (error: any) {
