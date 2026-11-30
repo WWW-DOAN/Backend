@@ -1,5 +1,6 @@
 import { AppDataSource, FriendRequest, Friendship, Block, User } from '../db';
 import { In, Not } from 'typeorm';
+import { notifyFriendshipChanged } from './friend.notifications';
 
 const friendReqRepo = () => AppDataSource.getRepository(FriendRequest);
 const friendshipRepo = () => AppDataSource.getRepository(Friendship);
@@ -35,7 +36,9 @@ export async function sendRequest(senderId: string, receiverId: string, message?
   });
   if (blocked) throw new Error('Cannot send request');
 
-  return friendReqRepo().save({ senderId, receiverId, requestMessage: message, status: 'pending' });
+  const request = await friendReqRepo().save({ senderId, receiverId, requestMessage: message, status: 'pending' });
+  await notifyFriendshipChanged('friend_request_created', senderId, receiverId, request.id);
+  return request;
 }
 
 export async function respondToRequest(requestId: string, userId: string, action: 'accepted' | 'rejected') {
@@ -53,6 +56,7 @@ export async function respondToRequest(requestId: string, userId: string, action
     await friendshipRepo().save({ userId: friendId2, friendId: friendId1 });
   }
 
+  await notifyFriendshipChanged(action === 'accepted' ? 'friend_request_accepted' : 'friend_request_rejected', req.senderId, req.receiverId, requestId);
   return { id: requestId, status: action };
 }
 
@@ -63,6 +67,7 @@ export async function cancelRequest(requestId: string, userId: string) {
   if (req.status !== 'pending') throw new Error('Request already processed');
 
   await friendReqRepo().update(requestId, { status: 'cancelled' });
+  await notifyFriendshipChanged('friend_request_cancelled', req.senderId, req.receiverId, requestId);
   return { id: requestId, status: 'cancelled' };
 }
 
@@ -138,6 +143,7 @@ export async function getSentRequests(userId: string) {
 export async function removeFriend(userId: string, friendId: string) {
   await friendshipRepo().delete({ userId, friendId });
   await friendshipRepo().delete({ userId: friendId, friendId: userId });
+  await notifyFriendshipChanged('friend_removed', userId, friendId);
   return { success: true };
 }
 
