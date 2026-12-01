@@ -184,6 +184,12 @@ router.post('/login',
   }
 );
 
+// Shared by the gateway, realtime service and browser session checks.
+router.get('/session', authenticate, (req: AuthReq, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ userId: req.userId, sessionId: req.sessionId });
+});
+
 /**
  * POST /auth/refresh
  * @body refreshToken string
@@ -193,7 +199,7 @@ router.post('/refresh', async (req: Request, res: Response) => {
     const { refreshToken } = req.body;
     if (!refreshToken) { res.status(400).json({ message: 'refreshToken required' }); return; }
     res.json(await authService.refresh(refreshToken));
-  } catch (e: any) { res.status(401).json({ message: e.message }); }
+  } catch (e: any) { res.status(401).json({ message: e.message, code: e.code }); }
 });
 
 /**
@@ -217,10 +223,10 @@ router.post('/change-password',
 /**
  * POST /auth/logout
  * @header Authorization Bearer <accessToken>
- * @body   refreshToken string (optional — omit to revoke all sessions)
+ * @body   refreshToken string (optional; must belong to the authenticated session)
  */
 router.post('/logout', authenticate, async (req: AuthReq, res: Response) => {
-  await authService.logout(req.userId!, req.body.refreshToken);
+  await authService.logout(req.userId!, req.sessionId!, req.body?.refreshToken);
   res.json({ message: 'Logged out' });
 });
 

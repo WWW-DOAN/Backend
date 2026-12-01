@@ -13,6 +13,11 @@ import java.nio.charset.StandardCharsets;
 @Component
 public class JwtTokenProvider {
     private static final Logger logger = LoggerFactory.getLogger(JwtTokenProvider.class);
+    private final ActiveSessionService activeSessionService;
+
+    public JwtTokenProvider(ActiveSessionService activeSessionService) {
+        this.activeSessionService = activeSessionService;
+    }
 
     @Value("${jwt.secret:}")
     private String jwtSecret;
@@ -38,6 +43,9 @@ public class JwtTokenProvider {
                     .parseClaimsJws(normalizedToken)
                     .getBody();
 
+            if (claims.get("sid", String.class) == null || !activeSessionService.isActive(normalizedToken)) {
+                return null;
+            }
             return claims.getSubject();
         } catch (JwtException | IllegalArgumentException ex) {
             logger.warn("Invalid JWT token: {}", ex.getMessage());

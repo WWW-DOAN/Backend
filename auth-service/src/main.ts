@@ -15,6 +15,7 @@ const app = express();
 app.use(cors(), express.json());
 
 const authLimiter = rateLimit({
+  skip: req => req.method === 'GET' && req.path === '/session',
   windowMs: 15 * 60 * 1000,
   max: Number(process.env.RATE_LIMIT_AUTH_MAX) || 100,
   standardHeaders: true,
