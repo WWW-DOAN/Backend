@@ -7,11 +7,30 @@ import multer from 'multer';
 import { generateCloudinarySignature } from './cloudinary';
 import { config } from '../config';
 
-// Configure multer for file uploads
+// Chỉ cho phép các loại file an toàn (tránh upload HTML/SVG/script).
+const ALLOWED_UPLOAD_MIME = new Set([
+  'image/jpeg', 'image/png', 'image/gif', 'image/webp',
+  'video/mp4', 'video/webm', 'video/quicktime',
+  'audio/mpeg', 'audio/ogg', 'audio/wav', 'audio/webm', 'audio/mp4',
+  'application/pdf', 'text/plain', 'text/csv',
+  'application/zip',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
 const upload = multer({
   storage: multer.memoryStorage(),
   limits: {
     fileSize: 10 * 1024 * 1024, // 10MB limit
+  },
+  fileFilter: (_req, file, callback) => {
+    if (!ALLOWED_UPLOAD_MIME.has(file.mimetype)) {
+      callback(new Error('Unsupported file type'));
+      return;
+    }
+    callback(null, true);
   },
 });
 
@@ -164,5 +183,13 @@ router.post('/media/upload',
     }
   }
 );
+
+router.use((err: any, _req: any, res: Response, _next: any) => {
+  // Multer/fileFilter errors
+  if (err) {
+    res.status(400).json({ success: false, message: err.message || 'Upload rejected' });
+    return;
+  }
+});
 
 export default router;

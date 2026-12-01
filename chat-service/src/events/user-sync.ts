@@ -4,6 +4,9 @@ import { config } from '../config';
 
 const userRepo = () => AppDataSource.getRepository(User);
 
+const internalHeaders = (): Record<string, string> =>
+  config.internalApiKey ? { 'x-internal-api-key': config.internalApiKey } : {};
+
 interface AuthUser {
   id: string;
   username: string;
@@ -44,7 +47,7 @@ export async function syncAllUsers(): Promise<void> {
   try {
     const res = await axios.get<{ success: boolean; data: AuthUser[] }>(
       `${config.authService.url}/users/all`,
-      { timeout: 10000 }
+      { timeout: 10000, headers: internalHeaders() }
     );
 
     const users = res.data?.data;
@@ -84,7 +87,7 @@ export async function ensureUser(userId: string): Promise<void> {
   if (existing) return;
 
   try {
-    const res = await axios.get<AuthUser>(`${config.authService.url}/users/${userId}`, { timeout: 3000 });
+    const res = await axios.get<AuthUser>(`${config.authService.url}/users/${userId}`, { timeout: 3000, headers: internalHeaders() });
     const u = res.data;
     if (!u || !u.id) return;
 

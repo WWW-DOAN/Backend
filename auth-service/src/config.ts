@@ -1,5 +1,14 @@
 import 'dotenv/config';
 
+export function assertConfig(): void {
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error('JWT_SECRET phải được đặt và dài tối thiểu 32 ký tự');
+  }
+  if (!process.env.JWT_REFRESH_SECRET || process.env.JWT_REFRESH_SECRET.length < 32) {
+    throw new Error('JWT_REFRESH_SECRET phải được đặt và dài tối thiểu 32 ký tự');
+  }
+}
+
 export const config = {
   port: Number(process.env.PORT) || 3001,
   db: {

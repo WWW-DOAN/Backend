@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
 import jwt from 'jsonwebtoken';
@@ -6,6 +7,12 @@ import { config } from '../config';
 import { cacheGet, cacheSet, cacheDelete, cacheTtl } from '../redis';
 import { publishUserCreated } from '../rabbitmq';
 import { sendOtpEmail } from './mail.service';
+
+function safeCompareCode(expected: string, input: string): boolean {
+  const a = crypto.createHash('sha256').update(String(expected ?? '')).digest();
+  const b = crypto.createHash('sha256').update(String(input ?? '')).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 const userRepo = () => AppDataSource.getRepository(User);
 const tokenRepo = () => AppDataSource.getRepository(RefreshToken);
@@ -117,7 +124,7 @@ export async function verifyRegistrationOtp(emailRaw: string, inputOtp: string) 
     throw new Error('Mã xác thực đã hết hạn hoặc không tồn tại. Vui lòng yêu cầu mã mới.');
   }
 
-  if (record.code !== inputOtp.trim()) {
+  if (!safeCompareCode(record.code, inputOtp.trim())) {
     record.attempts += 1;
     if (record.attempts >= MAX_VERIFY_ATTEMPTS) {
       await cacheDelete(otpKey);
@@ -252,7 +259,7 @@ export async function verifyLoginOtp(emailRaw: string, inputOtp: string) {
     throw new Error('Mã xác thực đã hết hạn hoặc không tồn tại. Vui lòng yêu cầu mã mới.');
   }
 
-  if (record.code !== inputOtp.trim()) {
+  if (!safeCompareCode(record.code, inputOtp.trim())) {
     record.attempts += 1;
     if (record.attempts >= MAX_VERIFY_ATTEMPTS) {
       await cacheDelete(otpKey);
@@ -345,7 +352,7 @@ export async function resetPasswordWithOtp(emailRaw: string, inputOtp: string, n
     throw new Error('Mã xác thực đã hết hạn hoặc không tồn tại. Vui lòng yêu cầu mã mới.');
   }
 
-  if (record.code !== inputOtp.trim()) {
+  if (!safeCompareCode(record.code, inputOtp.trim())) {
     record.attempts += 1;
     if (record.attempts >= MAX_VERIFY_ATTEMPTS) {
       await cacheDelete(otpKey);

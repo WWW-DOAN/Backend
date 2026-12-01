@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.MimeType;
 import org.springframework.util.MimeTypeUtils;
 
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
 import java.util.*;
@@ -328,6 +329,9 @@ public class ChatbotService {
             String rawMime = request.mimeType() != null && !request.mimeType().isBlank()
                     ? request.mimeType()
                     : "image/jpeg";
+            if (!rawMime.toLowerCase(Locale.ROOT).startsWith("image/")) {
+                return new VisionQaResponse(false, "Chỉ hỗ trợ ảnh cho tính năng vision", "ERROR");
+            }
             MimeType mimeType = MimeTypeUtils.parseMimeType(rawMime);
 
             if (request.imageBase64() != null && !request.imageBase64().isBlank()) {
@@ -338,7 +342,10 @@ public class ChatbotService {
                 byte[] decoded = Base64.getDecoder().decode(base64);
                 media = new Media(mimeType, new ByteArrayResource(decoded));
             } else {
-                String urlStr = request.imageUrl().trim();
+                String urlStr = request.imageUrl() == null ? "" : request.imageUrl().trim();
+                if (!isAllowedImageUrl(urlStr)) {
+                    return new VisionQaResponse(false, "URL ảnh không hợp lệ hoặc không được phép", "ERROR");
+                }
                 URL url = URI.create(urlStr).toURL();
                 media = new Media(mimeType, url);
             }
@@ -441,5 +448,37 @@ public class ChatbotService {
         return lower.contains("tóm tắt") || lower.contains("tổng hợp") ||
                lower.contains("summary") || lower.contains("tổng kết") ||
                lower.contains("review") || lower.contains("điểm tin");
+    }
+
+    /**
+     * Chặn SSRF: chỉ cho phép https công khai, không trỏ vào localhost/RFC1918/link-local.
+     */
+    private boolean isAllowedImageUrl(String urlStr) {
+        if (urlStr == null || urlStr.isBlank()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(urlStr);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return false;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) {
+                return false;
+            }
+            for (InetAddress address : InetAddress.getAllByName(host)) {
+                if (address.isAnyLocalAddress()
+                        || address.isLoopbackAddress()
+                        || address.isLinkLocalAddress()
+                        || address.isSiteLocalAddress()
+                        || address.isMulticastAddress()) {
+                    return false;
+                }
+            }
+            return true;
+        } catch (Exception ex) {
+            log.warn("[VisionQA] Rejected image URL: {}", ex.getMessage());
+            return false;
+        }
     }
 }

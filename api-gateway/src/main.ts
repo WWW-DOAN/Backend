@@ -2,6 +2,8 @@ import express, { RequestHandler } from 'express';
 import { createServer } from 'http';
 import path from 'path';
 import cors from 'cors';
+import helmet from 'helmet';
+import jwt from 'jsonwebtoken';
 import compression from 'compression';
 import swaggerUi from 'swagger-ui-express';
 import YAML from 'yamljs';
@@ -9,15 +11,13 @@ import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware as apolloMiddleware } from '@apollo/server/express4';
 import { ApolloServerPluginDrainHttpServer } from '@apollo/server/plugin/drainHttpServer';
-import { config } from './config';
+import { config, assertConfig } from './config';
 import { authenticate, AuthReq } from './middleware';
 import { proxy } from './proxy';
 import multer from 'multer';
 import { createProxyMiddleware } from 'http-proxy-middleware';
 import { typeDefs } from './graphql/schema';
 import { resolvers } from './graphql/resolvers';
-import { startRedisConnection } from './redis';
-import { RedisBackedRateLimitStore } from './rate-limit-store';
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -27,8 +27,19 @@ const upload = multer({
 });
 
 function rateLimitKey(req: express.Request): string {
-  const userId = (req as AuthReq).userId;
-  return userId ? `user:${userId}` : `ip:${ipKeyGenerator(req.ip || '')}`;
+  const authorization = req.headers.authorization;
+  if (authorization) {
+    const token = authorization.split(' ')[1];
+    if (token) {
+      try {
+        const payload = jwt.verify(token, config.jwtSecret) as { sub?: string };
+        if (payload.sub) return `user:${payload.sub}`;
+      } catch {
+        // Token sai/hết hạn: rơi về giới hạn theo IP.
+      }
+    }
+  }
+  return `ip:${ipKeyGenerator(req.ip || '')}`;
 }
 
 function createLimiter(name: string, windowMs: number, max: number, message: string): RequestHandler {
@@ -38,7 +49,6 @@ function createLimiter(name: string, windowMs: number, max: number, message: str
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: rateLimitKey,
-    store: new RedisBackedRateLimitStore(name),
     message: { success: false, message },
     handler: (req, res) => {
       console.warn(`[RateLimit] ${name} blocked ${rateLimitKey(req)} ${req.method} ${req.originalUrl}`);
@@ -84,7 +94,23 @@ const chatbotLimiter = createLimiter(
 
 const app = express();
 app.use(compression({ threshold: 1024 }));
-app.use(cors());
+const corsAllowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const corsOptions: cors.CorsOptions = {
+  origin: corsAllowedOrigins.length
+    ? (origin, callback) => callback(null, !origin || corsAllowedOrigins.includes(origin))
+    : true,
+  credentials: false,
+};
+
+app.use(helmet({
+  contentSecurityPolicy: false,
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
+app.use(cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 
 try {
@@ -327,8 +353,7 @@ app.get('/api/presence/online', authenticate, (req, res) =>
   proxy(req, res, `${config.services.auth}/api/presence/online`, true));
 
 async function bootstrap() {
-  startRedisConnection();
-
+  assertConfig();
   const httpServer = createServer(app);
 
   const apollo = new ApolloServer({
@@ -341,7 +366,7 @@ async function bootstrap() {
   // GraphQL endpoint (authenticated)
   app.use(
     '/graphql',
-    cors<cors.CorsRequest>(),
+    cors<cors.CorsRequest>(corsOptions),
     express.json(),
     authenticate,
     apolloMiddleware(apollo, {

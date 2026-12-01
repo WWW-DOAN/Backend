@@ -324,10 +324,17 @@ public class RealtimeController {
     }
 
     private boolean isInternalApiKeyInvalid(String apiKey) {
+        // Fail closed: nếu server chưa cấu hình key thì từ chối mọi request nội bộ.
         if (internalApiKey == null || internalApiKey.isBlank()) {
-            return false;
+            logger.error("INTERNAL_API_KEY chưa được cấu hình - từ chối internal request");
+            return true;
         }
-        return !internalApiKey.equals(apiKey);
+        if (apiKey == null || apiKey.isBlank()) {
+            return true;
+        }
+        return !java.security.MessageDigest.isEqual(
+                internalApiKey.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                apiKey.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 }
 

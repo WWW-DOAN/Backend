@@ -12,9 +12,13 @@ interface AuthUser {
 
 async function fetchUsers(): Promise<AuthUser[]> {
   const authUrl = process.env.AUTH_SERVICE_URL || 'http://auth-service:3001';
+  const internalKey = process.env.INTERNAL_API_KEY || '';
   const res = await axios.get<{ data: AuthUser[] }>(`${authUrl}/users/all`, {
     timeout: 5000,
-    headers: { accept: 'application/json' },
+    headers: {
+      accept: 'application/json',
+      ...(internalKey ? { 'x-internal-api-key': internalKey } : {}),
+    },
   });
   // Use the real IDs created by auth-service, in the sample users' order.
   const usersByUsername = new Map(res.data.data.map(user => [user.username, user]));

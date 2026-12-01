@@ -1,12 +1,21 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import { setUserOnline, setUserOffline, isUserOnline, getOnlineUserIds } from '../redis';
 import { authenticate, AuthReq } from '../middleware';
 
 const router = Router();
 
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  if (left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
 function internalApiKeyOnly(req: Request, res: Response, next: Function) {
+  const expected = process.env.INTERNAL_API_KEY || '';
   const apiKey = req.headers['x-internal-api-key'];
-  if (!apiKey || apiKey !== process.env.INTERNAL_API_KEY) {
+  if (!expected || typeof apiKey !== 'string' || !safeEqual(apiKey, expected)) {
     return res.status(401).json({ success: false, message: 'Unauthorized' });
   }
   next();

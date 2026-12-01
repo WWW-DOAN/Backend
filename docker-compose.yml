@@ -180,6 +180,7 @@ services:
       DB_CONNECT_RETRY_DELAY_MS: ${DB_CONNECT_RETRY_DELAY_MS:-3000}
       DB_CONNECT_RETRY_MAX_DELAY_MS: ${DB_CONNECT_RETRY_MAX_DELAY_MS:-30000}
       AUTH_SERVICE_URL: http://auth-service:3001
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     command: ["node", "dist/chat-service/src/seed.js"]
 
   chat-service:
@@ -246,6 +247,7 @@ services:
       PORT: 3005
       NODE_ENV: development
       DB_HOST: mariadb-chatbot
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
       DB_PORT: 3306
       DB_USER: root
       DB_PASS: ${DB_PASS}
@@ -276,6 +278,7 @@ services:
         condition: service_healthy
     environment:
       SPRING_PROFILES_ACTIVE: prod
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
       # Phải khớp với JWT_SECRET trong auth-service và api-gateway
       JWT_SECRET: ${JWT_SECRET}
       # Shared secret cho inter-service communication (chat → realtime)
@@ -286,6 +289,7 @@ services:
       REDIS_PASSWORD: ""
       # WebSocket CORS — cho phép tất cả trong môi trường dev/docker
       ALLOWED_ORIGINS: "*"
+      CHAT_SERVICE_URL: http://chat-service:3003
       APP_VERSION: 1.0.0
     expose:
       - "8080"
@@ -319,9 +323,7 @@ services:
       CHATBOT_SERVICE_URL: http://ai-chatbot-service:3005
       REALTIME_SERVICE_URL: http://realtime-service:8080
       SFU_SERVICE_URL: http://sfu-service:4000
-      REDIS_HOST: redis
-      REDIS_PORT: "6379"
-      REDIS_PASSWORD: ""
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-}
       REDIS_RECONNECT_MAX_DELAY_MS: ${REDIS_RECONNECT_MAX_DELAY_MS:-30000}
       GATEWAY_PROXY_TIMEOUT_MS: ${GATEWAY_PROXY_TIMEOUT_MS:-90000}
       GATEWAY_PROXY_RETRY_ATTEMPTS: ${GATEWAY_PROXY_RETRY_ATTEMPTS:-2}

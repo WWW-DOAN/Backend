@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { randomUUID } from 'crypto';
 import jwt from 'jsonwebtoken';
 import { AppDataSource, User, RefreshToken } from '../db';
 import { config } from '../config';
@@ -59,7 +60,7 @@ export async function login(email: string, password: string) {
 
   const payload = { sub: user.id, email: user.email };
   const accessToken = jwt.sign(payload, config.jwt.secret, { expiresIn: config.jwt.expiresIn as any });
-  const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn as any });
+  const refreshToken = jwt.sign({ ...payload, jti: randomUUID() }, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn as any });
 
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 30);
@@ -93,9 +94,28 @@ export async function refresh(refreshToken: string) {
   if (!record || record.expiresAt < new Date()) throw new Error('Invalid or expired refresh token');
 
   const p = jwt.verify(refreshToken, config.jwt.refreshSecret) as JwtPayload;
+
+  // Rotate: token cũ bị thu hồi ngay khi dùng, cấp token mới.
+  await tokenRepo().delete({ token: refreshToken });
+  const newRefreshToken = jwt.sign({ sub: p.sub, email: p.email, jti: randomUUID() }, config.jwt.refreshSecret, {
+    expiresIn: config.jwt.refreshExpiresIn as any,
+  });
+  const refreshExpiresAt = new Date();
+  refreshExpiresAt.setDate(refreshExpiresAt.getDate() + 30);
+  await tokenRepo().save(tokenRepo().create({
+    userId: p.sub,
+    token: newRefreshToken,
+    expiresAt: refreshExpiresAt,
+  }));
+
+  const existing = await tokenRepo().find({ where: { userId: p.sub }, order: { createdAt: 'ASC' } });
+  if (existing.length > MAX_REFRESH_TOKENS) {
+    await tokenRepo().remove(existing.slice(0, existing.length - MAX_REFRESH_TOKENS));
+  }
+
   const expiresIn = parseExpiresIn(config.jwt.expiresIn as string);
   const accessToken = jwt.sign({ sub: p.sub, email: p.email }, config.jwt.secret, { expiresIn });
-  return { accessToken, expiresIn };
+  return { accessToken, refreshToken: newRefreshToken, expiresIn };
 }
 
 export async function changePassword(userId: string, oldPassword: string, newPassword: string) {

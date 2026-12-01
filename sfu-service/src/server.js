@@ -1,6 +1,7 @@
 import express from 'express';
 import { createServer } from 'node:http';
 import jwt from 'jsonwebtoken';
+import { timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createWorker } from 'mediasoup';
 
@@ -10,6 +11,13 @@ const jwtSecret = process.env.JWT_SECRET;
 if (!jwtSecret || !internalKey) throw new Error('JWT_SECRET and INTERNAL_API_KEY are required');
 const worker = await createWorker({ logLevel: 'warn' });
 worker.on('died', () => process.exit(1));
+function safeEqual(a, b) {
+  const left = Buffer.from(String(a ?? ''), 'utf8');
+  const right = Buffer.from(String(b ?? ''), 'utf8');
+  if (left.length !== right.length) return false;
+  return timingSafeEqual(left, right);
+}
+
 const rooms = new Map();
 const pendingRooms = new Map();
 const app = express();
@@ -88,12 +96,12 @@ const route = (fn) => async (req, res) => {
 
 app.get(['/health', '/ready'], (_req, res) => res.status(worker.closed ? 503 : 200).json({ status: worker.closed ? 'unavailable' : 'ok' }));
 app.get('/internal/rooms/:roomId', (req, res) => {
-  if (req.headers['x-internal-api-key'] !== internalKey) { res.sendStatus(401); return; }
+  if (!safeEqual(req.headers['x-internal-api-key'], internalKey)) { res.sendStatus(401); return; }
   const room = rooms.get(req.params.roomId);
   res.json({ peerIds: room ? [...room.peers.keys()] : [] });
 });
 app.post('/internal/rooms/:roomId/close', (req, res) => {
-  if (req.headers['x-internal-api-key'] !== internalKey) { res.sendStatus(401); return; }
+  if (!safeEqual(req.headers['x-internal-api-key'], internalKey)) { res.sendStatus(401); return; }
   closeRoom(req.params.roomId);
   res.json({ success: true });
 });

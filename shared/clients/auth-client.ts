@@ -36,6 +36,11 @@ export class AuthClientService extends BaseClient {
     return this.authBaseUrl;
   }
 
+  private internalHeaders(): Record<string, string> {
+    const key = process.env.INTERNAL_API_KEY;
+    return key ? { 'x-internal-api-key': key } : {};
+  }
+
   async getUser(userId: string): Promise<UserInfo | null> {
     const cached = this.cache.get(userId);
     if (cached && Date.now() < cached.expiry) {
@@ -47,6 +52,7 @@ export class AuthClientService extends BaseClient {
         method: 'GET',
         path: `/users/${userId}`,
         timeout: 3000,
+        headers: this.internalHeaders(),
       });
 
       const info: UserInfo = {
@@ -90,6 +96,7 @@ export class AuthClientService extends BaseClient {
         method: 'GET',
         path: `/users/batch?ids=${uncached.join(',')}`,
         timeout: 5000,
+        headers: this.internalHeaders(),
       });
 
       if (res?.data) {

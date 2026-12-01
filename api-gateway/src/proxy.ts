@@ -104,7 +104,7 @@ export async function proxy(req: Request | AuthReq, res: Response, url: string, 
     } else if (finalError.code === 'ECONNREFUSED') {
       res.status(503).json({ message: 'Service unavailable' });
     } else {
-      res.status(500).json({ message: 'Gateway error', details: finalError?.message });
+      res.status(500).json({ message: 'Gateway error' });
     }
   }
 }

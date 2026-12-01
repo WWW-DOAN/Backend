@@ -3,6 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import express from 'express';
 import cors from 'cors';
+import crypto from 'crypto';
 import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
 import { leaveGroupCall } from './conversations/group-call.service';
 import { startDirectCallMonitor } from './conversations/direct-call.service';
@@ -19,10 +20,39 @@ const app = express();
 let stopDirectCallMonitor: (() => void) | undefined;
 app.use(cors(), express.json());
 
-app.use('/internal/group-calls', (req, res, next) => {
-  const key = config.realtimeService.internalApiKey;
-  if (!key || req.headers['x-internal-api-key'] !== key) { res.sendStatus(401); return; }
+function safeEqual(a: string, b: string): boolean {
+  const left = Buffer.from(a, 'utf8');
+  const right = Buffer.from(b, 'utf8');
+  if (left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
+function hasValidInternalKey(req: express.Request): boolean {
+  const expected = config.internalApiKey;
+  const provided = req.headers['x-internal-api-key'];
+  return Boolean(expected) && typeof provided === 'string' && safeEqual(provided, expected);
+}
+
+app.use('/internal', (req, res, next) => {
+  if (!hasValidInternalKey(req)) { res.sendStatus(401); return; }
   next();
+});
+
+/**
+ * Nội bộ: kiểm tra user có phải thành viên conversation không.
+ * Dùng bởi realtime-service trước khi cho SUBSCRIBE/SEND vào /topic/conv.*
+ */
+app.get('/internal/conversations/:conversationId/members/:userId', async (req, res) => {
+  try {
+    const member = await AppDataSource.getRepository(ConversationMember).findOneBy({
+      conversationId: req.params.conversationId,
+      userId: req.params.userId,
+    });
+    if (!member) { res.sendStatus(403); return; }
+    res.json({ member: true, role: member.role });
+  } catch {
+    res.status(503).json({ message: 'Membership check is temporarily unavailable' });
+  }
 });
 app.get('/internal/group-calls/:callId/access', async (req, res) => {
   try {
@@ -45,7 +75,14 @@ const uploadsDir = path.join(process.cwd(), 'uploads');
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
-app.use('/uploads', express.static(uploadsDir));
+app.use('/uploads', express.static(uploadsDir, {
+  setHeaders: (res, filePath) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!/\.(png|jpe?g|gif|webp|mp4|webm|mp3|ogg|wav)$/i.test(filePath)) {
+      res.setHeader('Content-Disposition', 'attachment');
+    }
+  },
+}));
 
 app.use('/conversations', chatRouter);
 // Keep old /chat prefix for backward compatibility

@@ -8,7 +8,7 @@ spring:
   datasource:
     url: jdbc:mariadb://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:ai_chatbot_service}?createDatabaseIfNotExist=true&useUnicode=true&characterEncoding=UTF-8
     username: ${DB_USER:root}
-    password: ${DB_PASS:sapassword}
+    password: ${DB_PASS}
     driver-class-name: org.mariadb.jdbc.Driver
 
   jpa:
@@ -21,7 +21,7 @@ spring:
   ai:
     openai:
       base-url: ${AI_BASE_URL:https://api.shopaikey.com}
-      api-key: ${AI_API_KEY:sk-FjfAtEKQlD0yLwITjr2Sq7q8aKOZ2HHzGBCI4sFGVmbIjxDQ}
+      api-key: ${AI_API_KEY}
       chat:
         options:
           model: ${AI_MODEL:gemini-3.5-flash}
@@ -34,4 +34,4 @@ management:
         include: health,info
 
 jwt:
-  secret: ${JWT_SECRET:ktpm-chatweb-jwt-secret-key-2024}
+  secret: ${JWT_SECRET}

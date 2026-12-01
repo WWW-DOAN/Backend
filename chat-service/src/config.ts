@@ -33,6 +33,7 @@ export const config = {
     password: process.env.REDIS_PASSWORD || '',
     reconnectMaxDelayMs: Number(process.env.REDIS_RECONNECT_MAX_DELAY_MS) || 30000,
   },
+  internalApiKey: process.env.INTERNAL_API_KEY || '',
   realtimeService: {
     url: process.env.REALTIME_SERVICE_URL || '',
     internalApiKey: process.env.INTERNAL_API_KEY || '',

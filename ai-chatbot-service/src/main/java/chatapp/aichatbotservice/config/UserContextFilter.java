@@ -18,7 +18,7 @@ import java.nio.charset.StandardCharsets;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class UserContextFilter implements Filter {
 
-    @Value("${jwt.secret:ktpm-chatweb-jwt-secret-key-2024}")
+    @Value("${jwt.secret}")
     private String jwtSecret;
 
     @Override

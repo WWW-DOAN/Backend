@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import rateLimit from 'express-rate-limit';
 import { AppDataSource, ensureDatabase, initializeDataSource } from './db';
-import { config } from './config';
+import { config, assertConfig } from './config';
 import { connectRabbitMQ, closeRabbitMQ } from './rabbitmq';
 import { connectRedis, closeRedis } from './redis';
 import authRouter from './auth/auth.router';
@@ -39,6 +39,7 @@ app.use('/api/presence', presenceRouter);
 app.get('/health', (_, res) => res.json({ status: 'ok' }));
 
 async function bootstrap() {
+  assertConfig();
   try {
     await ensureDatabase();
     await initializeDataSource();

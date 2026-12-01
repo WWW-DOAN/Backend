@@ -5,12 +5,28 @@ const userRepo = () => AppDataSource.getRepository(User);
 const friendshipRepo = () => AppDataSource.getRepository(Friendship);
 const friendReqRepo = () => AppDataSource.getRepository(FriendRequest);
 
+/** Các field người dùng được tự sửa. Mọi field khác bị bỏ qua. */
+const PROFILE_FIELDS = [
+  'displayName',
+  'avatarUrl',
+  'bio',
+  'gender',
+  'dateOfBirth',
+  'phone',
+] as const;
+
 const strip = ({ passwordHash: _, ...u }: User) => u;
 
-export async function getById(id: string) {
+/** Bản public: không trả email/phone của người khác. */
+const toPublic = (user: User) => {
+  const { email: _email, phone: _phone, ...rest } = strip(user);
+  return rest;
+};
+
+export async function getById(id: string, includePrivate = false) {
   const user = await userRepo().findOneBy({ id });
   if (!user) throw new Error('User not found');
-  return strip(user);
+  return includePrivate ? strip(user) : toPublic(user);
 }
 
 export async function getByIds(ids: string[]) {
@@ -30,11 +46,11 @@ export async function getAll() {
 export async function search(q: string, limit = 20, offset = 0, currentUserId?: string) {
   const users = await userRepo()
     .createQueryBuilder('u')
-    .where('(u.display_name LIKE :q OR u.username LIKE :q OR u.email LIKE :q) AND u.is_active = true', { q: `%${q}%` })
+    .where('(u.display_name LIKE :q OR u.username LIKE :q) AND u.is_active = true', { q: `%${q}%` })
     .limit(limit).offset(offset)
     .getMany();
 
-  if (!currentUserId) return users.map(strip);
+  if (!currentUserId) return users.map(toPublic);
 
   const friendIds = (await friendshipRepo().find({
     where: [{ userId: currentUserId }, { friendId: currentUserId }],
@@ -52,7 +68,7 @@ export async function search(q: string, limit = 20, offset = 0, currentUserId?: 
   const recvPending = new Set(pendingReqs.filter(r => r.receiverId === currentUserId).map(r => r.senderId));
 
   return users.map(u => {
-    const user = strip(u);
+    const user = toPublic(u);
     let friendshipStatus: string = 'none';
     if (friendSet.has(u.id)) friendshipStatus = 'friend';
     else if (sentPending.has(u.id)) friendshipStatus = 'outgoing';
@@ -62,24 +78,38 @@ export async function search(q: string, limit = 20, offset = 0, currentUserId?: 
 }
 
 export async function updateById(id: string, updates: Partial<User>) {
-  const processedUpdates = { ...updates };
-  if (updates.dateOfBirth && typeof updates.dateOfBirth === 'string') {
-    processedUpdates.dateOfBirth = new Date(updates.dateOfBirth);
+  const safeUpdates: Partial<User> = {};
+  for (const field of PROFILE_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(updates, field)) {
+      (safeUpdates as Record<string, unknown>)[field] = (updates as Record<string, unknown>)[field];
+    }
   }
 
-  await userRepo().update(id, processedUpdates);
+  if (safeUpdates.dateOfBirth && typeof safeUpdates.dateOfBirth === 'string') {
+    const parsed = new Date(safeUpdates.dateOfBirth);
+    safeUpdates.dateOfBirth = Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }
+
+  if (Object.keys(safeUpdates).length === 0) {
+    throw new Error('No valid profile fields to update');
+  }
+
+  await userRepo().update(id, safeUpdates);
+
+  const user = await userRepo().findOneBy({ id });
+  if (!user) throw new Error('User not found');
 
   publishUserUpdated(id, {
     id,
-    username: processedUpdates.username,
-    displayName: processedUpdates.displayName,
-    avatarUrl: processedUpdates.avatarUrl,
-    email: processedUpdates.email,
-    isActive: processedUpdates.isActive,
-    bio: processedUpdates.bio,
-    gender: processedUpdates.gender,
-    phone: processedUpdates.phone,
+    username: user.username,
+    displayName: user.displayName,
+    avatarUrl: user.avatarUrl,
+    email: user.email,
+    isActive: user.isActive,
+    bio: user.bio,
+    gender: user.gender,
+    phone: user.phone,
   }).catch(() => {});
 
-  return await getById(id);
+  return strip(user);
 }
