@@ -1,12 +1,11 @@
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { randomInt } from 'crypto';
-import jwt from 'jsonwebtoken';
 import { AppDataSource, User, RefreshToken } from '../db';
-import { config } from '../config';
 import { cacheGet, cacheSet, cacheDelete, cacheTtl } from '../redis';
 import { publishUserCreated } from '../rabbitmq';
 import { sendOtpEmail } from './mail.service';
+import { createLoginSession } from './session.service';
 
 function safeCompareCode(expected: string, input: string): boolean {
   const a = crypto.createHash('sha256').update(String(expected ?? '')).digest();
@@ -190,18 +189,11 @@ export async function verifyRegistrationOtp(emailRaw: string, inputOtp: string) 
   }).catch(() => {});
 
   // Ký token và tự động đăng nhập
-  const payload = { sub: saved.id, email: saved.email };
-  const accessToken = jwt.sign(payload, config.jwt.secret, { expiresIn: config.jwt.expiresIn as any });
-  const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn as any });
-
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 30);
-  await tokenRepo().save(tokenRepo().create({ userId: saved.id, token: refreshToken, expiresAt }));
+  const tokens = await createLoginSession(saved);
 
   const { passwordHash: _, ...userSafe } = saved;
   return {
-    accessToken,
-    refreshToken,
+    ...tokens,
     user: userSafe,
     message: 'Đăng ký tài khoản thành công',
   };
@@ -278,18 +270,11 @@ export async function verifyLoginOtp(emailRaw: string, inputOtp: string) {
   await cacheDelete(`auth:login:cd:${email}`);
 
   // Cấp JWT tokens
-  const payload = { sub: user.id, email: user.email };
-  const accessToken = jwt.sign(payload, config.jwt.secret, { expiresIn: config.jwt.expiresIn as any });
-  const refreshToken = jwt.sign(payload, config.jwt.refreshSecret, { expiresIn: config.jwt.refreshExpiresIn as any });
-
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 30);
-  await tokenRepo().save(tokenRepo().create({ userId: user.id, token: refreshToken, expiresAt }));
+  const tokens = await createLoginSession(user);
 
   const { passwordHash: _, ...userSafe } = user;
   return {
-    accessToken,
-    refreshToken,
+    ...tokens,
     user: userSafe,
     message: 'Đăng nhập thành công',
   };

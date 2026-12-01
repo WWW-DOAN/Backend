@@ -7,11 +7,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.event.EventListener;
 import org.springframework.lang.NonNull;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessagingException;
 import org.springframework.messaging.simp.config.ChannelRegistration;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
+import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
@@ -22,11 +25,13 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+import org.springframework.web.socket.messaging.SessionDisconnectEvent;
 
 import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Configuration
 @EnableWebSocketMessageBroker
@@ -41,6 +46,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final ConversationAccessService conversationAccessService;
+    private final ConcurrentHashMap<String, String> sessionTokens = new ConcurrentHashMap<>();
 
     @Value("${app.allowed-origins:*}")
     private String allowedOrigins;
@@ -121,8 +127,20 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                     }
 
                     accessor.setUser(new UserPrincipal(userId));
+                    sessionTokens.put(accessor.getSessionId(), authorizationHeader);
                     logger.debug("Set user {} on STOMP CONNECT session {}", userId, accessor.getSessionId());
                     return message;
+                }
+
+                if (StompCommand.DISCONNECT.equals(command)) {
+                    sessionTokens.remove(accessor.getSessionId());
+                    return message;
+                }
+                if (StompCommand.SEND.equals(command) || StompCommand.SUBSCRIBE.equals(command)) {
+                    String token = sessionTokens.get(accessor.getSessionId());
+                    if (jwtTokenProvider.getUserIdFromToken(token) == null) {
+                        throw new MessagingException("Unauthorized: session revoked or expired");
+                    }
                 }
 
                 if (StompCommand.SUBSCRIBE.equals(command)) {
@@ -156,6 +174,27 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 return message;
             }
         });
+    }
+
+    @Override
+    public void configureClientOutboundChannel(ChannelRegistration registration) {
+        registration.interceptors(new ChannelInterceptor() {
+            @Override
+            public Message<?> preSend(@NonNull Message<?> message, @NonNull MessageChannel channel) {
+                if (SimpMessageHeaderAccessor.getMessageType(message.getHeaders()) != SimpMessageType.MESSAGE) {
+                    return message;
+                }
+                String sessionId = SimpMessageHeaderAccessor.getSessionId(message.getHeaders());
+                String token = sessionId == null ? null : sessionTokens.get(sessionId);
+                // Existing subscriptions must stop receiving data when a newer login replaces them.
+                return jwtTokenProvider.getUserIdFromToken(token) == null ? null : message;
+            }
+        });
+    }
+
+    @EventListener
+    public void onSessionDisconnect(SessionDisconnectEvent event) {
+        sessionTokens.remove(event.getSessionId());
     }
 
     private String currentUserId(StompHeaderAccessor accessor) {

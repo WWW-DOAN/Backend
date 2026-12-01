@@ -132,6 +132,10 @@ app.post('/api/auth/login/verify-otp', authPublicLimiter, (req, res) => proxy(re
 app.post('/api/auth/forgot-password/send-otp', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/forgot-password/send-otp`));
 app.post('/api/auth/forgot-password/reset', authPublicLimiter, (req, res) => proxy(req, res, `${config.services.auth}/auth/forgot-password/reset`));
 app.post('/api/auth/refresh', (req, res) => proxy(req, res, `${config.services.auth}/auth/refresh`));
+app.get('/api/auth/session', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  return proxy(req, res, `${config.services.auth}/auth/session`);
+});
 app.post('/api/auth/logout', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/auth/logout`));
 app.post('/api/auth/change-password', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/auth/change-password`));
 

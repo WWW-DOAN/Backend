@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { timingSafeEqual } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createWorker } from 'mediasoup';
+import { isSessionActive } from './session-client.js';
 
 const chatUrl = process.env.CHAT_SERVICE_URL || 'http://localhost:3003';
 const internalKey = process.env.INTERNAL_API_KEY;
@@ -25,9 +26,10 @@ app.use(express.json({ limit: '1mb' }));
 const server = createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 
-function authenticate(token) {
+async function authenticate(token) {
   const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
   if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('Invalid user');
+  if (!payload.sid || !await isSessionActive(token)) throw new Error('Session revoked');
   return payload.sub;
 }
 
@@ -105,8 +107,8 @@ app.post('/internal/rooms/:roomId/close', (req, res) => {
   closeRoom(req.params.roomId);
   res.json({ success: true });
 });
-app.use('/api', (req, res, next) => {
-  try { req.userId = authenticate((req.headers.authorization || '').replace(/^Bearer /i, '')); next(); }
+app.use('/api', async (req, res, next) => {
+  try { req.userId = await authenticate((req.headers.authorization || '').replace(/^Bearer /i, '')); next(); }
   catch { res.status(401).json({ message: 'Unauthorized' }); }
 });
 app.post('/api/rooms', route(async (req, res) => {
@@ -185,7 +187,8 @@ server.on('upgrade', async (req, socket, head) => {
   try {
     const url = new URL(req.url, 'http://sfu');
     if (url.pathname !== '/ws') throw new Error('Unknown endpoint');
-    const userId = authenticate(url.searchParams.get('token'));
+    const token = url.searchParams.get('token');
+    const userId = await authenticate(token);
     const roomId = url.searchParams.get('roomId');
     await access(roomId, userId);
     const room = rooms.get(roomId);
@@ -196,13 +199,20 @@ server.on('upgrade', async (req, socket, head) => {
       room.peers.set(userId, ws);
       old?.close(1000, 'Reconnected');
       ws.alive = true;
+      ws.token = token;
       ws.on('pong', () => { ws.alive = true; });
       ws.send(JSON.stringify({ type: 'room-joined', peers: [...room.peers.keys()].filter((id) => id !== userId) }));
       for (const [peerId, state] of room.mediaStates) ws.send(JSON.stringify({ type: 'peer-media-state', peerId, ...state }));
       broadcast(room, { type: 'peer-joined', peerId: userId }, userId);
-      ws.on('message', (raw) => {
+      ws.on('message', async (raw) => {
         try {
           const message = JSON.parse(raw.toString());
+          if (message.type === 'auth') {
+            if (await authenticate(message.token) !== userId) { ws.close(1008, 'Invalid user'); return; }
+            ws.token = message.token;
+            return;
+          }
+          if (!await isSessionActive(ws.token)) { ws.close(1008, 'Session revoked or expired'); return; }
           if (message.type === 'media-state') {
             const state = { audioMuted: !!message.audioMuted, videoMuted: !!message.videoMuted };
             room.mediaStates.set(userId, state);
@@ -230,6 +240,13 @@ const heartbeat = setInterval(() => {
   for (const room of rooms.values()) for (const ws of room.peers.values()) {
     if (!ws.alive) ws.terminate();
     else { ws.alive = false; ws.ping(); }
+    if (!ws.checkingSession) {
+      ws.checkingSession = true;
+      const checkedToken = ws.token;
+      void isSessionActive(checkedToken).then(active => {
+        if (!active && ws.token === checkedToken) ws.close(1008, 'Session revoked or expired');
+      }).finally(() => { ws.checkingSession = false; });
+    }
   }
 }, 15000);
 heartbeat.unref();
