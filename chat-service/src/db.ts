@@ -81,6 +81,17 @@ export class MessageReaction {
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
 }
 
+@Entity('saved_messages')
+@Index(['userId', 'savedAt'])
+@Index(['userId', 'messageId'], { unique: true })
+export class SavedMessage {
+  @PrimaryColumn('varchar', { length: 36 }) id!: string;
+  @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
+  @Column('varchar', { length: 36, name: 'message_id' }) messageId!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
+  @CreateDateColumn({ name: 'saved_at' }) savedAt!: Date;
+}
+
 @Entity('message_forwards')
 @Index(['forwardId', 'senderId'], { unique: true })
 export class MessageForward {
@@ -338,6 +349,7 @@ function buildDataSource(): DataSourceOptions {
       Message,
       MessagePin,
       MessageReaction,
+      SavedMessage,
       MessageForward,
       ConversationInvite,
       GroupJoinRequest,

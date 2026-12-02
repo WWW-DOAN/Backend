@@ -20,7 +20,7 @@ const pinRepo = () => AppDataSource.getRepository(MessagePin);
 const reactionRepo = () => AppDataSource.getRepository(MessageReaction);
 const forwardRepo = () => AppDataSource.getRepository(MessageForward);
 
-function parseAttachments(raw: any): any[] {
+export function parseAttachments(raw: any): any[] {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === 'string') {
     try { return JSON.parse(raw); } catch { return []; }
@@ -28,7 +28,7 @@ function parseAttachments(raw: any): any[] {
   return [];
 }
 
-function normalizeAttachment(raw: any): any {
+export function normalizeAttachment(raw: any): any {
   if (!raw) return null;
   const contentType = raw.contentType || raw.mimeType || raw.content_type || '';
   const inferredType = raw.type ||
@@ -48,7 +48,7 @@ function normalizeAttachment(raw: any): any {
   };
 }
 
-function detectContentType(content: string, attachments: any[]): string {
+export function detectContentType(content: string, attachments: any[]): string {
   if (!content && attachments.length > 0) {
     const hasMedia = attachments.some(a => a.type === 'image' || a.type === 'video');
     const hasFiles = attachments.some(a => a.type === 'document' || a.type === 'file' || a.type === 'audio');

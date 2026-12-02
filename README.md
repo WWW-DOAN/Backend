@@ -92,6 +92,19 @@ Truy cập ứng dụng tại **`http://localhost:3000`**.
 * **Postman Collection:**
   Import file [`docs/Zaho_Chat_API.postman_collection.json`](./docs/Zaho_Chat_API.postman_collection.json) vào Postman để test đầy đủ cả Happy Path và Error Cases (`400`, `401`, `403`, `404`, `409`).
 
+### 3.1 Tin nhắn đã lưu (Saved Messages)
+
+Mỗi người dùng có danh sách tin nhắn đã lưu riêng. Bảng `saved_messages` lưu
+liên kết `(user_id, message_id)` với unique index để tránh lưu trùng; API kiểm
+tra người dùng phải là thành viên cuộc trò chuyện trước khi lưu.
+
+| Method | Endpoint | Mô tả |
+| :--- | :--- | :--- |
+| `GET` | `/api/saved-messages?cursor=&limit=` | Danh sách đã lưu, phân trang theo `saved_at` |
+| `GET` | `/api/saved-messages/status/:messageId` | Kiểm tra trạng thái đã lưu |
+| `POST` | `/api/saved-messages` | Lưu tin nhắn, body `{ "messageId": "..." }` |
+| `DELETE` | `/api/saved-messages/:messageId` | Bỏ lưu tin nhắn |
+
 ---
 
 ## 4. Kiểm thử Tự động (Unit & Integration Tests)
