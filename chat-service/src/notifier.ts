@@ -52,6 +52,13 @@ export async function notifySystemEvent(payload: SystemEventPayload, createdAt?:
   await realtimeClient.notifySystemEvent(payload, createdAt);
 }
 
+export async function notifyUserUpdated(
+  userId: string,
+  changes: Record<string, unknown>,
+): Promise<void> {
+  await realtimeClient.notifyUserUpdated({ userId, changes });
+}
+
 export async function notifyCallStarted(payload: {
   callId: string;
   conversationId: string;
