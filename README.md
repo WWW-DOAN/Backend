@@ -133,6 +133,50 @@ CREATE TABLE IF NOT EXISTS hidden_messages (
 ) ENGINE=InnoDB;
 ```
 
+### 3.3 Hẹn giờ gửi tin nhắn
+
+Các endpoint cần Bearer token và dùng tiền tố
+`/api/conversations/:conversationId/scheduled-messages`:
+
+| Method | Đường dẫn | Dữ liệu |
+| :--- | :--- | :--- |
+| `POST` | Tiền tố trên | `{ "content": "Nội dung", "scheduledAt": "2027-01-15T09:00:00+07:00" }` |
+| `GET` | Tiền tố trên | Tùy chọn `status`, `offset` và `limit`; kết quả chứa `items` và `nextOffset` |
+| `DELETE` | `/:id` sau tiền tố | Hủy lịch đang chờ của tài khoản hiện tại |
+
+`scheduledAt` phải là thời điểm tương lai theo ISO 8601, có múi giờ (`Z` hoặc
+`±HH:mm`). Nội dung hỗ trợ văn bản từ 1 đến 4.000 ký tự. Trạng thái lịch:
+`PENDING`, `SENT`, `CANCELLED`, `FAILED`. Khi ở trạng thái `SENT`, ID lịch
+cũng là ID tin nhắn. Worker của chat-service tự gửi khi đến giờ, lưu tin nhắn
+và cập nhật lịch trong cùng giao dịch; nếu RabbitMQ mất kết nối, sự kiện
+thông báo được thử lại riêng.
+Khi tạo lịch, có thể gửi header `Idempotency-Key` (UUID) để gửi lại yêu cầu mà
+không tạo bản trùng. Dùng lại khóa với nội dung hoặc thời điểm khác sẽ trả `409`.
+
+Ở môi trường development, chat-service tự tạo bảng. Nếu production tắt đồng bộ schema,
+tạo bảng dưới đây trước khi nâng cấp chat-service:
+
+```sql
+CREATE TABLE IF NOT EXISTS scheduled_messages (
+  id varchar(36) NOT NULL,
+  conversation_id varchar(36) NOT NULL,
+  sender_id varchar(36) NOT NULL,
+  request_id varchar(36) NULL,
+  content text NOT NULL,
+  scheduled_at datetime(3) NOT NULL,
+  status varchar(12) NOT NULL DEFAULT 'PENDING',
+  sent_at datetime(3) NULL,
+  notified_at datetime(3) NULL,
+  failure_reason varchar(255) NULL,
+  created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  KEY idx_scheduled_sender_conversation_time (sender_id, conversation_id, scheduled_at),
+  KEY idx_scheduled_status_time (status, scheduled_at),
+  KEY idx_scheduled_unpublished (status, notified_at, scheduled_at),
+  UNIQUE KEY uq_scheduled_sender_request (sender_id, request_id)
+) ENGINE=InnoDB;
+```
+
 ---
 
 ## 4. Kiểm thử Tự động (Unit & Integration Tests)

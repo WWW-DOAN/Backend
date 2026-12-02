@@ -4,7 +4,7 @@ import { RABBITMQ } from '../../shared/contracts/events';
 export { RABBITMQ };
 
 let connection: amqp.ChannelModel | null = null;
-let channel: amqp.Channel | null = null;
+let channel: amqp.ConfirmChannel | null = null;
 let rabbitConnected = false;
 let rabbitLastError: string | null = null;
 let reconnectTimer: NodeJS.Timeout | null = null;
@@ -39,7 +39,7 @@ function scheduleReconnect(reason: string) {
 export async function connectRabbitMQ(): Promise<void> {
   try {
     connection = await amqp.connect(config.rabbitmq.url);
-    channel = await connection.createChannel();
+    channel = await connection.createConfirmChannel();
 
     // Declare the exchange
     await channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true });
@@ -104,7 +104,7 @@ export function getRabbitMQStatus() {
 }
 
 // Event publishing functions
-export async function publishEvent(routingKey: string, payload: any): Promise<boolean> {
+export async function publishEvent(routingKey: string, payload: any, confirmed = false): Promise<boolean> {
   if (!channel || !rabbitConnected) {
     console.warn('RabbitMQ not connected, skipping event publish:', routingKey);
     return false;
@@ -112,6 +112,21 @@ export async function publishEvent(routingKey: string, payload: any): Promise<bo
 
   try {
     const message = Buffer.from(JSON.stringify(payload));
+    if (confirmed) {
+      const publisher = channel;
+      return await new Promise<boolean>((resolve) => {
+        const timeout = setTimeout(() => resolve(false), 5000);
+        try {
+          publisher.publish(EXCHANGE_NAME, routingKey, message, { persistent: true }, (error) => {
+            clearTimeout(timeout);
+            resolve(!error);
+          });
+        } catch {
+          clearTimeout(timeout);
+          resolve(false);
+        }
+      });
+    }
     return channel.publish(EXCHANGE_NAME, routingKey, message, { persistent: true });
   } catch (error) {
     console.error('Failed to publish event:', routingKey, error);
@@ -181,13 +196,13 @@ export async function publishNewMessage(payload: {
   conversationTitle?: string;
   conversationAvatar?: string;
   replyToId?: string | null;
-}): Promise<boolean> {
+}, confirmed = false): Promise<boolean> {
   const event: ChatEvent = {
     event: 'message.sent',
     timestamp: new Date().toISOString(),
     data: payload,
   };
-  return publishEvent(RABBITMQ.ROUTING_KEYS.MESSAGE_SENT, event);
+  return publishEvent(RABBITMQ.ROUTING_KEYS.MESSAGE_SENT, event, confirmed);
 }
 
 export async function publishMessageRead(payload: {

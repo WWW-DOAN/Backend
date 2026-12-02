@@ -1,4 +1,5 @@
 import { v4 as uuid } from 'uuid';
+import type { EntityManager } from 'typeorm';
 import axios from 'axios';
 import { AppDataSource, Conversation, ConversationMember, ConversationSettings, Message, User } from '../db';
 import { publishNewMessage } from '../rabbitmq';
@@ -10,7 +11,6 @@ const conversationRepo = () => AppDataSource.getRepository(Conversation);
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
 const messageRepo = () => AppDataSource.getRepository(Message);
 const userRepo = () => AppDataSource.getRepository(User);
-const settingsRepo = () => AppDataSource.getRepository(ConversationSettings);
 
 const IDEMPOTENCY_TTL = 300;
 
@@ -105,6 +105,50 @@ export async function getConversationMessages(
   return messages.reverse();
 }
 
+export class MessagePermissionError extends Error {}
+
+export async function requireMessagePermission(
+  userId: string,
+  conversationId: string,
+  hasAttachments: boolean,
+  manager: EntityManager = AppDataSource.manager,
+) {
+  const conversation = await manager.getRepository(Conversation).findOneBy({ id: conversationId });
+  if (!conversation) throw new MessagePermissionError('Conversation not found');
+  const member = await manager.getRepository(ConversationMember).findOneBy({ conversationId, userId });
+  if (!member) throw new MessagePermissionError('You are not a member of this conversation');
+
+  if (conversation.type === 'GROUP' && member.role !== 'OWNER' && member.role !== 'ADMIN') {
+    const settings = await manager.getRepository(ConversationSettings).findOneBy({ conversationId });
+    if (settings?.permissions?.canSendMessage === false) {
+      throw new MessagePermissionError('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi tin nhắn trong nhóm này');
+    }
+    if (hasAttachments && settings?.permissions?.canSendMedia === false) {
+      throw new MessagePermissionError('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi hình ảnh, video, tập tin trong nhóm này');
+    }
+  }
+  return conversation;
+}
+
+export function notifyChatMessage(conversation: Conversation, message: Message, confirmed = false) {
+  return publishNewMessage({
+    messageId: message.id,
+    conversationId: conversation.id,
+    senderId: message.senderId,
+    senderName: '',
+    content: message.content,
+    contentType: message.contentType,
+    createdAt: message.createdAt.toISOString(),
+    attachments: message.attachments ?? [],
+    receiverIds: [],
+    allMemberIds: [],
+    conversationType: conversation.type,
+    conversationTitle: conversation.title,
+    conversationAvatar: conversation.avatarUrl,
+    replyToId: message.replyToId || null,
+  }, confirmed);
+}
+
 export async function sendMessage(
   userId: string,
   conversationId: string,
@@ -122,22 +166,7 @@ export async function sendMessage(
     }
   }
 
-  const conversation = await conversationRepo().findOneBy({ id: conversationId });
-  if (!conversation) throw new Error('Conversation not found');
-  
-  const isMember = await memberRepo().findOneBy({ conversationId, userId });
-  if (!isMember) throw new Error('You are not a member of this conversation');
-
-  // Thực thi cài đặt nhóm: chặn gửi tin nhắn / media với thành viên thường
-  if (conversation.type === 'GROUP' && isMember.role !== 'OWNER' && isMember.role !== 'ADMIN') {
-    const settings = await settingsRepo().findOneBy({ conversationId });
-    if (settings?.permissions?.canSendMessage === false) {
-      throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi tin nhắn trong nhóm này');
-    }
-    if (settings?.permissions?.canSendMedia === false && (attachments?.length ?? 0) > 0) {
-      throw new Error('Chỉ Trưởng nhóm và Phó nhóm mới có quyền gửi hình ảnh, video, tập tin trong nhóm này');
-    }
-  }
+  const conversation = await requireMessagePermission(userId, conversationId, (attachments?.length ?? 0) > 0);
   
   const trimmedContent = content.trim();
   if (!trimmedContent && (!attachments || attachments.length === 0)) {
@@ -192,22 +221,7 @@ export async function sendMessage(
   console.log(`[sendMessage] saved message ${message.id}, contentType=${detectedContentType}, attachments=${normalizedAttachments.length}`);
 
   // Publish event → consumer handles summary update + Redis cache + realtime notification
-  publishNewMessage({
-    messageId: message.id,
-    conversationId: conversation.id,
-    senderId: userId,
-    senderName: '', // resolved by consumer
-    content: message.content,
-    contentType: message.contentType,
-    createdAt: message.createdAt.toISOString(),
-    attachments: normalizedAttachments,
-    receiverIds: [], // resolved by consumer
-    allMemberIds: [], // resolved by consumer
-    conversationType: conversation.type,
-    conversationTitle: conversation.title,
-    conversationAvatar: conversation.avatarUrl,
-    replyToId: replyToId || null,
-  });
+  void notifyChatMessage(conversation, message);
 
   // Check if message summons ZAi (@ZAi / @Zai / @zai)
   if (/@zai\b/i.test(trimmedContent)) {

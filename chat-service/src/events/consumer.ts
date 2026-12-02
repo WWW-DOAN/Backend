@@ -100,6 +100,10 @@ async function handleMessageSent(event: any): Promise<void> {
       const unreadCount = await countUnreadMessages(manager, conversationId, memberId);
 
       if (existing) {
+        if (existing.lastMessageAt && existing.lastMessageAt.getTime() > createdAtDate.getTime()) {
+          await repo.update({ userId: memberId, conversationId }, { unreadCount });
+          return;
+        }
         await repo
           .createQueryBuilder()
           .update(ConversationSummary)

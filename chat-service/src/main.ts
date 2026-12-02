@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
 import { leaveGroupCall } from './conversations/group-call.service';
 import { startDirectCallMonitor } from './conversations/direct-call.service';
+import { startScheduledMessageWorker } from './chat/scheduled-message.service';
 import { config } from './config';
 import { connectRabbitMQ, closeRabbitMQ, getRabbitMQStatus } from './rabbitmq';
 import { connectRedis, closeRedis, getRedisStatus } from './redis';
@@ -19,6 +20,7 @@ import cloudRouter from './cloud/cloud.router';
 
 const app = express();
 let stopDirectCallMonitor: (() => void) | undefined;
+let stopScheduledMessageWorker: (() => Promise<void>) | undefined;
 app.use(cors(), express.json());
 
 function safeEqual(a: string, b: string): boolean {
@@ -191,6 +193,7 @@ async function bootstrap() {
     await connectRedis();
     await startEventConsumer();
     stopDirectCallMonitor = startDirectCallMonitor();
+    stopScheduledMessageWorker = startScheduledMessageWorker();
     syncAllUsers().catch(err => console.warn('[boot] syncAllUsers error:', err));
 
     app.listen(config.port, () => {
@@ -204,6 +207,7 @@ async function bootstrap() {
 
 process.on('SIGTERM', async () => {
   stopDirectCallMonitor?.();
+  await stopScheduledMessageWorker?.();
   await closeRabbitMQ();
   await closeRedis();
   if (AppDataSource.isInitialized) {

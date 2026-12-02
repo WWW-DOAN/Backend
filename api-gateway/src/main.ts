@@ -295,6 +295,9 @@ app.post('/api/conversations/:conversationId/disband', authenticate, (req, res) 
 // Message routes (backward compatibility)
 app.get('/api/conversations/:conversationId/messages', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/messages`, true));
 app.post('/api/conversations/:conversationId/messages', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/messages`, true));
+app.post('/api/conversations/:conversationId/scheduled-messages', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages`, true));
+app.get('/api/conversations/:conversationId/scheduled-messages', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages`, true));
+app.delete('/api/conversations/:conversationId/scheduled-messages/:id', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages/${req.params.id}`, true));
 
 // 7. Message management routes
 app.get('/api/messages/:conversationId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}`, true));

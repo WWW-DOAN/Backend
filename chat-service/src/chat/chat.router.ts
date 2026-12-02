@@ -1,7 +1,9 @@
 import { Router, Response } from 'express';
-import { body, query } from 'express-validator';
+import { body, header, param, query } from 'express-validator';
 import { authenticate, validate, AuthReq } from '../middleware';
 import * as chatService from './chat.service';
+import * as scheduledMessages from './scheduled-message.service';
+import { SCHEDULED_MESSAGE_STATUSES, ScheduledMessageStatus } from '../db';
 import conversationRouter from '../conversations/conversation.router';
 import multer from 'multer';
 import { generateCloudinarySignature } from './cloudinary';
@@ -88,6 +90,77 @@ router.get('/:conversationId/messages',
  * @body content string
  * @body contentType string (default TEXT)
  */
+function respondToScheduleError(res: Response, error: unknown) {
+  if (error instanceof scheduledMessages.ScheduledMessageError) {
+    return res.status(error.statusCode).json({ message: error.message });
+  }
+  if (error instanceof chatService.MessagePermissionError) {
+    return res.status(403).json({ message: error.message });
+  }
+  console.error('[Scheduled messages] API operation failed:', error);
+  return res.status(500).json({ message: 'Scheduled message operation failed' });
+}
+
+router.post('/:conversationId/scheduled-messages',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    header('Idempotency-Key').optional().isUUID(),
+    header('X-Idempotency-Key').optional().isUUID(),
+    body('content').isString().bail().trim().isLength({ min: 1, max: 4000 }),
+    body('scheduledAt').isString().bail().isISO8601({ strict: true, strictSeparator: true })
+      .matches(/(?:Z|[+-]\d{2}:\d{2})$/),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const data = await scheduledMessages.scheduleMessage(
+        req.userId!, req.params.conversationId, req.body.content, new Date(req.body.scheduledAt),
+        req.get('Idempotency-Key') ?? req.get('X-Idempotency-Key'),
+      );
+      return res.status(201).json({ success: true, data });
+    } catch (error) {
+      return respondToScheduleError(res, error);
+    }
+  },
+);
+
+router.get('/:conversationId/scheduled-messages',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    query('status').optional().isIn([...SCHEDULED_MESSAGE_STATUSES]),
+    query('offset').optional().isInt({ min: 0 }),
+    query('limit').optional().isInt({ min: 1, max: 100 }),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const data = await scheduledMessages.listScheduledMessages(
+        req.userId!, req.params.conversationId, req.query.status as ScheduledMessageStatus | undefined,
+        Number(req.query.offset ?? 0), Number(req.query.limit ?? 50),
+      );
+      return res.json({ success: true, data });
+    } catch (error) {
+      return respondToScheduleError(res, error);
+    }
+  },
+);
+
+router.delete('/:conversationId/scheduled-messages/:id',
+  authenticate,
+  [param('conversationId').isUUID(), param('id').isUUID()],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const data = await scheduledMessages.cancelScheduledMessage(req.userId!, req.params.conversationId, req.params.id);
+      return res.json({ success: true, data });
+    } catch (error) {
+      return respondToScheduleError(res, error);
+    }
+  },
+);
+
 router.post('/:conversationId/messages',
   authenticate,
   [
