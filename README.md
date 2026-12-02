@@ -105,6 +105,13 @@ tra người dùng phải là thành viên cuộc trò chuyện trước khi lư
 | `POST` | `/api/saved-messages` | Lưu tin nhắn, body `{ "messageId": "..." }` |
 | `DELETE` | `/api/saved-messages/:messageId` | Bỏ lưu tin nhắn |
 
+Giao diện (`Frontend_web`):
+- Biểu tượng **dấu trang** trên thanh điều hướng mở panel **Tin nhắn đã lưu**.
+- Trong menu `...` của mỗi tin nhắn có mục **Lưu tin nhắn** / **Bỏ lưu tin nhắn**.
+- Panel hiển thị tên cuộc trò chuyện, người gửi, nội dung rút gọn, thời gian lưu,
+  hỗ trợ phân trang và bỏ lưu trực tiếp. Nhấn vào một mục sẽ mở đúng cuộc trò
+  chuyện và làm nổi bật tin nhắn đã lưu.
+
 ---
 
 ## 4. Kiểm thử Tự động (Unit & Integration Tests)
