@@ -92,6 +92,14 @@ export class SavedMessage {
   @CreateDateColumn({ name: 'saved_at' }) savedAt!: Date;
 }
 
+@Entity('hidden_messages')
+@Index(['userId', 'conversationId'])
+export class HiddenMessage {
+  @PrimaryColumn('varchar', { length: 36, name: 'user_id' }) userId!: string;
+  @PrimaryColumn('varchar', { length: 36, name: 'message_id' }) messageId!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
+}
+
 @Entity('message_forwards')
 @Index(['forwardId', 'senderId'], { unique: true })
 export class MessageForward {
@@ -350,6 +358,7 @@ function buildDataSource(): DataSourceOptions {
       MessagePin,
       MessageReaction,
       SavedMessage,
+      HiddenMessage,
       MessageForward,
       ConversationInvite,
       GroupJoinRequest,

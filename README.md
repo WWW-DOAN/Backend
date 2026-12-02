@@ -112,6 +112,27 @@ Giao diện (`Frontend_web`):
   hỗ trợ phân trang và bỏ lưu trực tiếp. Nhấn vào một mục sẽ mở đúng cuộc trò
   chuyện và làm nổi bật tin nhắn đã lưu.
 
+### 3.2 Thao tác hàng loạt trên tin nhắn
+
+`POST /api/messages/:conversationId/hide` nhận `{ "messageIds": [...] }`
+(tối đa 100 tin mỗi yêu cầu) và trả về các ID đã ẩn cho tài khoản hiện tại.
+`POST /api/messages/forward/batch` nhận `{ "requests": [...] }` với tối đa 10
+yêu cầu có cùng cấu trúc như API chuyển tiếp một tin; `data.completed` chứa
+các `forward_id` đã xử lý để giao diện chỉ thử lại phần còn lỗi.
+
+Chat-service tự tạo bảng `hidden_messages` khi chạy ở môi trường phát triển.
+Với cơ sở dữ liệu production tắt đồng bộ schema, tạo bảng trước khi cập nhật dịch vụ:
+
+```sql
+CREATE TABLE IF NOT EXISTS hidden_messages (
+  user_id varchar(36) NOT NULL,
+  message_id varchar(36) NOT NULL,
+  conversation_id varchar(36) NOT NULL,
+  PRIMARY KEY (user_id, message_id),
+  KEY idx_hidden_user_conversation (user_id, conversation_id)
+) ENGINE=InnoDB;
+```
+
 ---
 
 ## 4. Kiểm thử Tự động (Unit & Integration Tests)

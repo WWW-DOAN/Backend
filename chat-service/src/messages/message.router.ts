@@ -126,6 +126,43 @@ router.get(
 );
 
 router.post(
+  '/:conversationId/hide',
+  authenticate,
+  [
+    param('conversationId').isUUID(),
+    body('messageIds').isArray({ min: 1, max: 100 }),
+    body('messageIds.*').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    try {
+      const data = await messageService.hideMessages(req.userId!, req.params.conversationId, req.body.messageIds);
+      res.json({ success: true, data });
+    } catch (e: any) {
+      res.status(400).json({ message: e.message });
+    }
+  }
+);
+
+router.post(
+  '/forward/batch',
+  authenticate,
+  [
+    body('requests').isArray({ min: 1, max: 10 }),
+    body('requests.*.forward_id').isUUID(),
+    body('requests.*.source_message_id').isUUID(),
+    body('requests.*.targets').isArray({ min: 1, max: 20 }),
+    body('requests.*.targets.*.message_id').isUUID(),
+    body('requests.*.targets.*.conversation_id').isUUID(),
+  ],
+  validate,
+  async (req: AuthReq, res: Response) => {
+    const data = await messageService.forwardMessages(req.userId!, req.body.requests);
+    res.json({ success: true, data });
+  }
+);
+
+router.post(
   '/forward',
   authenticate,
   [
