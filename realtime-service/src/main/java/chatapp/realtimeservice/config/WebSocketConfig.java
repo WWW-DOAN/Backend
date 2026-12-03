@@ -217,7 +217,8 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             return true;
         }
         if ("/topic/presence-updates".equals(destination)
-                || "/topic/new-conversations".equals(destination)) {
+                || "/topic/new-conversations".equals(destination)
+                || "/topic/user-updates".equals(destination)) {
             return true;
         }
 

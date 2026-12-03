@@ -94,6 +94,14 @@ components:
         allowMultiple:
           type: boolean
           default: false
+    SaveMessageRequest:
+      type: object
+      required: [messageId]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          example: fb730bbd-b6dc-4696-b146-9e2b5d158b33
     ChatbotAskRequest:
       type: object
       required: [prompt]
@@ -273,6 +281,69 @@ paths:
           description: Nội dung tin nhắn rỗng
         '403':
           description: Bị chặn gửi tin theo cài đặt nhóm
+  /api/saved-messages:
+    get:
+      tags: [Saved Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Lấy danh sách tin nhắn đã lưu của người dùng hiện tại
+      parameters:
+        - in: query
+          name: cursor
+          description: ISO timestamp của bản ghi cuối trang trước
+          schema: { type: string }
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Danh sách tin nhắn đã lưu kèm thông tin cuộc trò chuyện
+        '401':
+          description: Chưa đăng nhập
+    post:
+      tags: [Saved Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Lưu một tin nhắn vào danh sách cá nhân
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SaveMessageRequest'
+      responses:
+        '201':
+          description: Lưu tin nhắn thành công
+        '200':
+          description: Tin nhắn đã được lưu trước đó (idempotent)
+        '403':
+          description: Không phải thành viên cuộc trò chuyện
+        '404':
+          description: Không tìm thấy tin nhắn
+  /api/saved-messages/status/{messageId}:
+    get:
+      tags: [Saved Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Kiểm tra một tin nhắn đã được lưu hay chưa
+      parameters:
+        - in: path
+          name: messageId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Trạng thái lưu tin nhắn
+  /api/saved-messages/{messageId}:
+    delete:
+      tags: [Saved Messages]
+      security: [{ BearerAuth: [] }]
+      summary: Bỏ lưu một tin nhắn
+      parameters:
+        - in: path
+          name: messageId
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Đã bỏ lưu (removed = true/false)
   /api/conversations/{conversationId}/polls:
     post:
       tags: [Polls]

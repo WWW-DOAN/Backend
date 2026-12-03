@@ -295,6 +295,9 @@ app.post('/api/conversations/:conversationId/disband', authenticate, (req, res) 
 // Message routes (backward compatibility)
 app.get('/api/conversations/:conversationId/messages', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/messages`, true));
 app.post('/api/conversations/:conversationId/messages', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/messages`, true));
+app.post('/api/conversations/:conversationId/scheduled-messages', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages`, true));
+app.get('/api/conversations/:conversationId/scheduled-messages', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages`, true));
+app.delete('/api/conversations/:conversationId/scheduled-messages/:id', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/conversations/${req.params.conversationId}/scheduled-messages/${req.params.id}`, true));
 
 // 7. Message management routes
 app.get('/api/messages/:conversationId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}`, true));
@@ -303,6 +306,8 @@ app.get('/api/messages/:conversationId/:createdAt/:messageId', authenticate, (re
 app.patch('/api/messages/:conversationId/:createdAt/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}`, true));
 app.delete('/api/messages/:conversationId/:createdAt/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}`, true));
 app.post('/api/messages/forward', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/messages/forward`, true));
+app.post('/api/messages/forward/batch', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/messages/forward/batch`, true));
+app.post('/api/messages/:conversationId/hide', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/hide`, true));
 app.post('/api/messages/:conversationId/:createdAt/:messageId/pin', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/pin`, true));
 app.delete('/api/messages/:conversationId/:createdAt/:messageId/pin', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/pin`, true));
 app.get('/api/messages/:conversationId/pins', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/pins`, true));
@@ -311,6 +316,12 @@ app.get('/api/messages/conversation/:conversationId/reactions', authenticate, (r
 app.post('/api/messages/:conversationId/:createdAt/:messageId/reactions', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/reactions`, true));
 app.delete('/api/messages/:conversationId/:createdAt/:messageId/reactions', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/${req.params.conversationId}/${req.params.createdAt}/${req.params.messageId}/reactions`, true));
 app.get('/api/v1/messages/lookup/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/messages/v1/messages/lookup/${req.params.messageId}`, true));
+
+// 7.1 Saved messages (tin nhắn đã lưu)
+app.get('/api/saved-messages', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/saved-messages`, true));
+app.get('/api/saved-messages/status/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/saved-messages/status/${req.params.messageId}`, true));
+app.post('/api/saved-messages', authenticate, messageWriteLimiter, (req, res) => proxy(req, res, `${config.services.chat}/saved-messages`, true));
+app.delete('/api/saved-messages/:messageId', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/saved-messages/${req.params.messageId}`, true));
 
 // AI Chatbot routes (protected)
 app.get('/api/chatbot/conversations', authenticate, chatbotLimiter, (req, res) => proxy(req, res, `${config.services.chatbot}/chatbot/conversations`, true));

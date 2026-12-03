@@ -1,16 +1,19 @@
 import { v4 as uuid } from 'uuid';
+import { In } from 'typeorm';
 import {
   AppDataSource,
   Conversation,
   ConversationMember,
   ConversationSettings,
   Message,
+  HiddenMessage,
   MessageForward,
   MessagePin,
   MessageReaction,
 } from '../db';
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { getCachedMessages, getCachedMessageData } from '../redis-messages';
+import { ensureMessagingAllowed } from '../shared/messaging-permissions';
 
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
 const conversationRepo = () => AppDataSource.getRepository(Conversation);
@@ -19,8 +22,11 @@ const messageRepo = () => AppDataSource.getRepository(Message);
 const pinRepo = () => AppDataSource.getRepository(MessagePin);
 const reactionRepo = () => AppDataSource.getRepository(MessageReaction);
 const forwardRepo = () => AppDataSource.getRepository(MessageForward);
+const hiddenRepo = () => AppDataSource.getRepository(HiddenMessage);
+const visibleMessage = (messageIdColumn: 'm.id' | 'p.message_id') =>
+  `NOT EXISTS (SELECT 1 FROM hidden_messages h WHERE h.user_id = :viewerId AND h.message_id = ${messageIdColumn})`;
 
-function parseAttachments(raw: any): any[] {
+export function parseAttachments(raw: any): any[] {
   if (Array.isArray(raw)) return raw;
   if (typeof raw === 'string') {
     try { return JSON.parse(raw); } catch { return []; }
@@ -28,7 +34,7 @@ function parseAttachments(raw: any): any[] {
   return [];
 }
 
-function normalizeAttachment(raw: any): any {
+export function normalizeAttachment(raw: any): any {
   if (!raw) return null;
   const contentType = raw.contentType || raw.mimeType || raw.content_type || '';
   const inferredType = raw.type ||
@@ -48,7 +54,7 @@ function normalizeAttachment(raw: any): any {
   };
 }
 
-function detectContentType(content: string, attachments: any[]): string {
+export function detectContentType(content: string, attachments: any[]): string {
   if (!content && attachments.length > 0) {
     const hasMedia = attachments.some(a => a.type === 'image' || a.type === 'video');
     const hasFiles = attachments.some(a => a.type === 'document' || a.type === 'file' || a.type === 'audio');
@@ -105,7 +111,10 @@ export async function listMessages(
   }
 
   // Fast path: try Redis read model first
-  const cached = await getCachedMessages(conversationId, safeLimit, cursor);
+  const hasHiddenMessages = await hiddenRepo().existsBy({ userId, conversationId });
+  const cached = hasHiddenMessages
+    ? { messageIds: [], hasMore: false }
+    : await getCachedMessages(conversationId, safeLimit, cursor);
   if (cached.messageIds.length > 0 && minCreatedAtMs === 0) {
     const cachedData = await getCachedMessageData(cached.messageIds);
     const cachedItems: any[] = [];
@@ -182,6 +191,7 @@ export async function listMessages(
   const qb = messageRepo()
     .createQueryBuilder('m')
     .where('m.conversation_id = :conversationId', { conversationId })
+    .andWhere(visibleMessage('m.id'), { viewerId: userId })
     .orderBy('m.created_at', 'DESC')
     .addOrderBy('m.id', 'DESC')
     .limit(safeLimit + 1);
@@ -297,6 +307,7 @@ export async function getMessageDetail(
   messageId: string
 ) {
   await ensureMember(userId, conversationId);
+  if (await hiddenRepo().existsBy({ userId, messageId })) throw new Error('Message not found');
 
   const message = await messageRepo().findOneBy({ id: messageId, conversationId });
   if (!message) throw new Error('Message not found');
@@ -343,6 +354,7 @@ export async function searchMessages(
   const qb = messageRepo()
     .createQueryBuilder('m')
     .where('m.conversation_id = :conversationId', { conversationId })
+    .andWhere(visibleMessage('m.id'), { viewerId: userId })
     .orderBy('m.created_at', 'DESC')
     .addOrderBy('m.id', 'DESC')
     .limit(100);
@@ -412,6 +424,38 @@ export async function searchMessages(
   });
 }
 
+export async function hideMessages(userId: string, conversationId: string, messageIds: string[]) {
+  await ensureMember(userId, conversationId);
+  const messages = await messageRepo().findBy({ conversationId, id: In(messageIds) });
+  if (messages.length) {
+    await hiddenRepo().createQueryBuilder().insert().values(messages.map(({ id }) => ({
+      userId,
+      messageId: id,
+      conversationId,
+    }))).orIgnore().execute();
+  }
+  return { messageIds: messages.map(({ id }) => id) };
+}
+
+type ForwardRequest = {
+  forward_id: string;
+  source_message_id: string;
+  targets: Array<{ message_id: string; conversation_id: string }>;
+};
+
+export async function forwardMessages(userId: string, requests: ForwardRequest[]) {
+  const completed: string[] = [];
+  for (const request of requests) {
+    try {
+      await forwardMessage(userId, request.forward_id, request.source_message_id, request.targets);
+      completed.push(request.forward_id);
+    } catch {
+      // Other sources in the same batch can still be delivered.
+    }
+  }
+  return { completed };
+}
+
 export async function forwardMessage(
   userId: string,
   forwardId: string,
@@ -436,8 +480,13 @@ export async function forwardMessage(
   }
 
   const source = await messageRepo().findOneBy({ id: sourceMessageId });
-  if (!source) throw new Error('Source message not found');
+  if (!source || source.isDeleted || source.type === 'system' || source.messageType === 'system') {
+    throw new Error('Source message unavailable');
+  }
   await ensureMember(userId, source.conversationId);
+  if (await hiddenRepo().existsBy({ userId, messageId: sourceMessageId })) {
+    throw new Error('Source message unavailable');
+  }
 
   const uniqueTargets = Array.from(
     new Map(targets.map((t) => [t.conversation_id, t])).values()
@@ -445,6 +494,15 @@ export async function forwardMessage(
 
   for (const target of uniqueTargets) {
     await ensureMember(userId, target.conversation_id);
+  }
+  const conversations = new Map((await conversationRepo().findBy({
+    id: In(uniqueTargets.map(target => target.conversation_id)),
+  })).map(conversation => [conversation.id, conversation]));
+
+  for (const target of uniqueTargets) {
+    const conversation = conversations.get(target.conversation_id);
+    if (!conversation) throw new Error('Conversation not found');
+    await ensureMessagingAllowed(userId, conversation);
   }
 
   const inserts = uniqueTargets.map((target) =>
@@ -457,20 +515,46 @@ export async function forwardMessage(
       attachments: source.attachments || [],
       replyToId: undefined,
       isEdited: false,
+      createdAt: new Date(),
     })
   );
 
-  await messageRepo().save(inserts);
+  try {
+    await AppDataSource.transaction(async (manager) => {
+      await manager.insert(MessageForward, {
+        id: uuid(),
+        forwardId,
+        senderId: userId,
+        sourceMessageId,
+        targets: inserts.map(message => ({ message_id: message.id, conversation_id: message.conversationId })),
+      });
+      await manager.insert(Message, inserts);
+    });
+  } catch (error) {
+    const processed = await forwardRepo().findOneBy({ forwardId, senderId: userId });
+    if (!processed) throw error;
+    return { message: 'Forward already processed', forwardId, duplicated: true, targets: processed.targets };
+  }
 
-  await forwardRepo().save(
-    forwardRepo().create({
-      id: uuid(),
-      forwardId,
+  const { publishNewMessage } = await import('../rabbitmq');
+  for (const message of inserts) {
+    const conversation = conversations.get(message.conversationId);
+    void publishNewMessage({
+      messageId: message.id,
+      conversationId: message.conversationId,
       senderId: userId,
-      sourceMessageId,
-      targets: uniqueTargets,
-    })
-  );
+      senderName: '',
+      content: message.content,
+      contentType: message.contentType,
+      createdAt: message.createdAt.toISOString(),
+      attachments: message.attachments,
+      receiverIds: [],
+      allMemberIds: [],
+      conversationType: conversation?.type,
+      conversationTitle: conversation?.title,
+      conversationAvatar: conversation?.avatarUrl,
+    }).catch(error => console.warn('[forwardMessage] Cannot publish message:', error));
+  }
 
   return {
     message: 'Forward success',
@@ -568,6 +652,7 @@ export async function listPinnedMessages(userId: string, conversationId: string,
   const pins = await pinRepo()
     .createQueryBuilder('p')
     .where('p.conversation_id = :conversationId', { conversationId })
+    .andWhere(visibleMessage('p.message_id'), { viewerId: userId })
     .orderBy('p.pinned_at', 'DESC')
     .limit(safeLimit)
     .getMany();
@@ -722,6 +807,7 @@ export async function lookupMessageById(userId: string, messageId: string) {
 
   // Chỉ cho phép thành viên của cuộc trò chuyện xem tin nhắn
   await ensureMember(userId, message.conversationId);
+  if (await hiddenRepo().existsBy({ userId, messageId })) return null;
 
   let senderName = 'Người dùng';
   try {

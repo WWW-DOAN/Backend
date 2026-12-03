@@ -60,6 +60,28 @@ export class Message {
   @Column('json', { nullable: true, name: 'metadata' }) metadata?: Record<string, any> | null;
 }
 
+export const SCHEDULED_MESSAGE_STATUSES = ['PENDING', 'SENT', 'CANCELLED', 'FAILED'] as const;
+export type ScheduledMessageStatus = typeof SCHEDULED_MESSAGE_STATUSES[number];
+
+@Entity('scheduled_messages')
+@Index('idx_scheduled_sender_conversation_time', ['senderId', 'conversationId', 'scheduledAt'])
+@Index('idx_scheduled_status_time', ['status', 'scheduledAt'])
+@Index('idx_scheduled_unpublished', ['status', 'notifiedAt', 'scheduledAt'])
+@Index('uq_scheduled_sender_request', ['senderId', 'requestId'], { unique: true })
+export class ScheduledMessage {
+  @PrimaryColumn('varchar', { length: 36 }) id!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
+  @Column('varchar', { length: 36, name: 'sender_id' }) senderId!: string;
+  @Column('varchar', { length: 36, name: 'request_id', nullable: true }) requestId!: string | null;
+  @Column('text') content!: string;
+  @Column('datetime', { name: 'scheduled_at', precision: 3 }) scheduledAt!: Date;
+  @Column('varchar', { length: 12, default: 'PENDING' }) status!: ScheduledMessageStatus;
+  @Column('datetime', { name: 'sent_at', precision: 3, nullable: true }) sentAt!: Date | null;
+  @Column('datetime', { name: 'notified_at', precision: 3, nullable: true }) notifiedAt!: Date | null;
+  @Column('varchar', { length: 255, name: 'failure_reason', nullable: true }) failureReason!: string | null;
+  @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
+}
+
 @Entity('message_pins')
 @Index(['conversationId', 'messageId'], { unique: true })
 export class MessagePin {
@@ -79,6 +101,25 @@ export class MessageReaction {
   @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
   @Column('varchar', { length: 32 }) emoji!: string;
   @CreateDateColumn({ name: 'created_at' }) createdAt!: Date;
+}
+
+@Entity('saved_messages')
+@Index(['userId', 'savedAt'])
+@Index(['userId', 'messageId'], { unique: true })
+export class SavedMessage {
+  @PrimaryColumn('varchar', { length: 36 }) id!: string;
+  @Column('varchar', { length: 36, name: 'user_id' }) userId!: string;
+  @Column('varchar', { length: 36, name: 'message_id' }) messageId!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
+  @CreateDateColumn({ name: 'saved_at' }) savedAt!: Date;
+}
+
+@Entity('hidden_messages')
+@Index(['userId', 'conversationId'])
+export class HiddenMessage {
+  @PrimaryColumn('varchar', { length: 36, name: 'user_id' }) userId!: string;
+  @PrimaryColumn('varchar', { length: 36, name: 'message_id' }) messageId!: string;
+  @Column('varchar', { length: 36, name: 'conversation_id' }) conversationId!: string;
 }
 
 @Entity('message_forwards')
@@ -336,8 +377,11 @@ function buildDataSource(): DataSourceOptions {
       Conversation,
       ConversationMember,
       Message,
+      ScheduledMessage,
       MessagePin,
       MessageReaction,
+      SavedMessage,
+      HiddenMessage,
       MessageForward,
       ConversationInvite,
       GroupJoinRequest,

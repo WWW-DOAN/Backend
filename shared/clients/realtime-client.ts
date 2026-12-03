@@ -213,6 +213,30 @@ export class RealtimeClientService extends BaseClient {
     }
   }
 
+  async notifyUserUpdated(payload: {
+    userId: string;
+    changes: Record<string, unknown>;
+  }): Promise<void> {
+    if (!this.realtimeBaseUrl) {
+      console.log('[RealtimeClient] REALTIME_SERVICE_URL not configured, skipping');
+      return;
+    }
+    try {
+      await this.request({
+        method: 'POST',
+        path: '/api/v1/internal/users/notify',
+        headers: this.headers,
+        data: {
+          user_id: payload.userId,
+          changes: payload.changes,
+        },
+        timeout: 3000,
+      });
+    } catch (err: any) {
+      console.warn(`[RealtimeClient] Failed to notify user update:`, err.message);
+    }
+  }
+
   async notifyCallStarted(payload: {
     callId: string;
     conversationId: string;

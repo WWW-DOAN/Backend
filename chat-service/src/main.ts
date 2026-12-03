@@ -7,6 +7,7 @@ import crypto from 'crypto';
 import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
 import { leaveGroupCall } from './conversations/group-call.service';
 import { startDirectCallMonitor, ensureDirectCallAllowed } from './conversations/direct-call.service';
+import { startScheduledMessageWorker } from './chat/scheduled-message.service';
 import { config } from './config';
 import { connectRabbitMQ, closeRabbitMQ, getRabbitMQStatus } from './rabbitmq';
 import { connectRedis, closeRedis, getRedisStatus } from './redis';
@@ -14,10 +15,12 @@ import { startEventConsumer } from './events/consumer';
 import { syncAllUsers } from './events/user-sync';
 import chatRouter from './chat/chat.router';
 import messageRouter from './messages/message.router';
+import savedMessageRouter from './messages/saved-message.router';
 import cloudRouter from './cloud/cloud.router';
 
 const app = express();
 let stopDirectCallMonitor: (() => void) | undefined;
+let stopScheduledMessageWorker: (() => Promise<void>) | undefined;
 app.use(cors(), express.json());
 
 function safeEqual(a: string, b: string): boolean {
@@ -96,6 +99,7 @@ app.use('/conversations', chatRouter);
 // Keep old /chat prefix for backward compatibility
 app.use('/chat', chatRouter);
 app.use('/messages', messageRouter);
+app.use('/saved-messages', savedMessageRouter);
 app.use('/cloud', cloudRouter);
 
 app.get('/health', (_, res) => {
@@ -197,6 +201,7 @@ async function bootstrap() {
     await connectRedis();
     await startEventConsumer();
     stopDirectCallMonitor = startDirectCallMonitor();
+    stopScheduledMessageWorker = startScheduledMessageWorker();
     syncAllUsers().catch(err => console.warn('[boot] syncAllUsers error:', err));
 
     app.listen(config.port, () => {
@@ -210,6 +215,7 @@ async function bootstrap() {
 
 process.on('SIGTERM', async () => {
   stopDirectCallMonitor?.();
+  await stopScheduledMessageWorker?.();
   await closeRabbitMQ();
   await closeRedis();
   if (AppDataSource.isInitialized) {

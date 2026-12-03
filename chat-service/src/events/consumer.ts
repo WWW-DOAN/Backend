@@ -1,7 +1,7 @@
 import { AppDataSource, ConversationSummary, User, ConversationMember, Message } from '../db';
 import { In } from 'typeorm';
 import { startConsumer } from '../rabbitmq';
-import { notifyNewMessage, notifyMessageDeleted, notifyReactionAdded, notifyReactionRemoved } from '../notifier';
+import { notifyNewMessage, notifyMessageDeleted, notifyReactionAdded, notifyReactionRemoved, notifyUserUpdated } from '../notifier';
 import { cacheDeletePattern } from '../redis';
 import { clearUserCache } from '../auth-client';
 import { cacheMessage } from '../redis-messages';
@@ -100,6 +100,10 @@ async function handleMessageSent(event: any): Promise<void> {
       const unreadCount = await countUnreadMessages(manager, conversationId, memberId);
 
       if (existing) {
+        if (existing.lastMessageAt && existing.lastMessageAt.getTime() > createdAtDate.getTime()) {
+          await repo.update({ userId: memberId, conversationId }, { unreadCount });
+          return;
+        }
         await repo
           .createQueryBuilder()
           .update(ConversationSummary)
@@ -315,6 +319,12 @@ async function handleUserUpdated(event: any): Promise<void> {
           cacheDeletePattern(`convlist:*:${convId}:*`)
         )
       );
+    }
+
+    // Fan the change out over STOMP so open clients refresh avatars/names
+    // without an F5.
+    if (Object.keys(updateData).length > 0) {
+      await notifyUserUpdated(id, updateData);
     }
   } catch (error) {
     console.error(`[Consumer] user.updated error for ${id}:`, error);
