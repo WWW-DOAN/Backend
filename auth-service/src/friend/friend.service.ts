@@ -145,6 +145,13 @@ export async function getSentRequests(userId: string) {
 
 /* ───── Remove / Block ───── */
 
+export async function isMessagingBlocked(userId: string, targetId: string): Promise<boolean> {
+  return Boolean(await blockRepo().findOne({ where: [
+    { blockerId: userId, blockedId: targetId },
+    { blockerId: targetId, blockedId: userId },
+  ] }));
+}
+
 export async function removeFriend(userId: string, friendId: string) {
   await friendshipRepo().delete({ userId, friendId });
   await friendshipRepo().delete({ userId: friendId, friendId: userId });

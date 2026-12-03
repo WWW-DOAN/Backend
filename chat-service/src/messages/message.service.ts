@@ -13,6 +13,7 @@ import {
 } from '../db';
 import { fetchUsersInfo, fetchUserInfo } from '../auth-client';
 import { getCachedMessages, getCachedMessageData } from '../redis-messages';
+import { ensureMessagingAllowed } from '../shared/messaging-permissions';
 
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
 const conversationRepo = () => AppDataSource.getRepository(Conversation);
@@ -497,6 +498,12 @@ export async function forwardMessage(
   const conversations = new Map((await conversationRepo().findBy({
     id: In(uniqueTargets.map(target => target.conversation_id)),
   })).map(conversation => [conversation.id, conversation]));
+
+  for (const target of uniqueTargets) {
+    const conversation = conversations.get(target.conversation_id);
+    if (!conversation) throw new Error('Conversation not found');
+    await ensureMessagingAllowed(userId, conversation);
+  }
 
   const inserts = uniqueTargets.map((target) =>
     messageRepo().create({

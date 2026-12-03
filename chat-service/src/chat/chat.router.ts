@@ -95,7 +95,10 @@ function respondToScheduleError(res: Response, error: unknown) {
     return res.status(error.statusCode).json({ message: error.message });
   }
   if (error instanceof chatService.MessagePermissionError) {
-    return res.status(403).json({ message: error.message });
+    return res.status(403).json({ message: error.message, code: (error as any).code });
+  }
+  if ((error as any)?.code === 'BLOCK_STATUS_UNAVAILABLE') {
+    return res.status(503).json({ message: (error as Error).message, code: 'BLOCK_STATUS_UNAVAILABLE' });
   }
   console.error('[Scheduled messages] API operation failed:', error);
   return res.status(500).json({ message: 'Scheduled message operation failed' });
@@ -188,7 +191,7 @@ router.post('/:conversationId/messages',
       );
       res.status(201).json(message);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      res.status(e.statusCode || 400).json({ message: e.message, code: e.code });
     }
   }
 );

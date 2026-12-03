@@ -183,7 +183,7 @@ router.post(
       );
       res.status(201).json({ success: true, data });
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      res.status(e.statusCode || 400).json({ message: e.message, code: e.code });
     }
   }
 );

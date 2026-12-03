@@ -6,6 +6,7 @@ import { publishNewMessage } from '../rabbitmq';
 import { getRedisClient } from '../redis';
 import { config } from '../config';
 import { SYSTEM_ZAI_BOT_ID } from '../events/user-sync';
+import { ensureMessagingAllowed } from '../shared/messaging-permissions';
 
 const conversationRepo = () => AppDataSource.getRepository(Conversation);
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
@@ -38,7 +39,7 @@ export async function getConversationMessages(
 ) {
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (!conversation) throw new Error('Conversation not found');
-  
+
   const isMember = await memberRepo().findOneBy({ conversationId, userId });
   if (!isMember) throw new Error('You are not a member of this conversation');
   
@@ -118,6 +119,15 @@ export async function requireMessagePermission(
   const member = await manager.getRepository(ConversationMember).findOneBy({ conversationId, userId });
   if (!member) throw new MessagePermissionError('You are not a member of this conversation');
 
+  try {
+    await ensureMessagingAllowed(userId, conversation);
+  } catch (error: any) {
+    if (error.code !== 'USER_BLOCKED') throw error;
+    throw Object.assign(new MessagePermissionError(error.message), {
+      statusCode: error.statusCode, code: error.code,
+    });
+  }
+
   if (conversation.type === 'GROUP' && member.role !== 'OWNER' && member.role !== 'ADMIN') {
     const settings = await manager.getRepository(ConversationSettings).findOneBy({ conversationId });
     if (settings?.permissions?.canSendMessage === false) {
@@ -158,6 +168,8 @@ export async function sendMessage(
   replyToId?: string | null,
   clientMessageId?: string | null
 ) {
+  const conversation = await requireMessagePermission(userId, conversationId, (attachments?.length ?? 0) > 0);
+
   if (clientMessageId) {
     const isDuplicate = await checkIdempotency(clientMessageId);
     if (isDuplicate) {
@@ -166,8 +178,6 @@ export async function sendMessage(
     }
   }
 
-  const conversation = await requireMessagePermission(userId, conversationId, (attachments?.length ?? 0) > 0);
-  
   const trimmedContent = content.trim();
   if (!trimmedContent && (!attachments || attachments.length === 0)) {
     throw new Error('Message must contain content or at least one attachment');

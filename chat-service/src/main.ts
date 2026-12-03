@@ -6,7 +6,7 @@ import cors from 'cors';
 import crypto from 'crypto';
 import { AppDataSource, ConversationCall, ConversationMember, ensureDatabase } from './db';
 import { leaveGroupCall } from './conversations/group-call.service';
-import { startDirectCallMonitor } from './conversations/direct-call.service';
+import { startDirectCallMonitor, ensureDirectCallAllowed } from './conversations/direct-call.service';
 import { startScheduledMessageWorker } from './chat/scheduled-message.service';
 import { config } from './config';
 import { connectRabbitMQ, closeRabbitMQ, getRabbitMQStatus } from './rabbitmq';
@@ -55,6 +55,14 @@ app.get('/internal/conversations/:conversationId/members/:userId', async (req, r
     res.json({ member: true, role: member.role });
   } catch {
     res.status(503).json({ message: 'Membership check is temporarily unavailable' });
+  }
+});
+app.get('/internal/conversations/:conversationId/calls/access/:userId', async (req, res) => {
+  try {
+    await ensureDirectCallAllowed(req.params.userId, req.params.conversationId);
+    res.json({ allowed: true });
+  } catch (error: any) {
+    res.status(error.statusCode || 403).json({ message: error.message, code: error.code });
   }
 });
 app.get('/internal/group-calls/:callId/access', async (req, res) => {
