@@ -47,6 +47,11 @@ export async function respondToRequest(requestId: string, userId: string, action
   if (req.receiverId !== userId) throw new Error('Not your request');
   if (req.status !== 'pending') throw new Error('Request already processed');
 
+  if (action === 'accepted' && await blockRepo().findOne({ where: [
+    { blockerId: req.senderId, blockedId: req.receiverId },
+    { blockerId: req.receiverId, blockedId: req.senderId },
+  ] })) throw new Error('Không thể kết bạn khi một trong hai người đang chặn người còn lại');
+
   await friendReqRepo().update(requestId, { status: action });
 
   if (action === 'accepted') {
@@ -148,13 +153,43 @@ export async function removeFriend(userId: string, friendId: string) {
 }
 
 export async function blockUser(blockerId: string, blockedId: string, reason?: string) {
-  const existing = await blockRepo().findOne({ where: { blockerId, blockedId } });
-  if (existing) {
-    return { success: true, message: 'Already blocked' };
-  }
-  await removeFriend(blockerId, blockedId);
-  await blockRepo().save({ blockerId, blockedId, reason });
+  if (blockerId === blockedId) throw new Error('Không thể tự chặn chính mình');
+  await AppDataSource.transaction(async manager => {
+    const users = manager.getRepository(User);
+    const blocker = await users.findOne({ where: { id: blockerId }, lock: { mode: 'pessimistic_write' } });
+    const target = await users.findOneBy({ id: blockedId });
+    if (!blocker || !target) throw new Error('Người dùng không tồn tại');
+
+    const blocks = manager.getRepository(Block);
+    if (!await blocks.findOneBy({ blockerId, blockedId })) {
+      await blocks.save({ blockerId, blockedId, reason });
+    }
+    await manager.getRepository(Friendship).delete([
+      { userId: blockerId, friendId: blockedId },
+      { userId: blockedId, friendId: blockerId },
+    ]);
+    await manager.getRepository(FriendRequest).update([
+      { senderId: blockerId, receiverId: blockedId, status: 'pending' },
+      { senderId: blockedId, receiverId: blockerId, status: 'pending' },
+    ], { status: 'cancelled' });
+  });
+  // Notify after committing so clients reload the updated friendship and block lists.
+  await notifyFriendshipChanged('friend_removed', blockerId, blockedId);
   return { success: true };
+}
+
+export async function getBlockedUsers(blockerId: string) {
+  const blocks = await blockRepo().find({ where: { blockerId }, order: { createdAt: 'DESC' } });
+  if (!blocks.length) return [];
+  const users = await userRepo().find({ where: { id: In(blocks.map(block => block.blockedId)) } });
+  const usersById = new Map(users.map(user => [user.id, user]));
+  return blocks.flatMap(block => {
+    const user = usersById.get(block.blockedId);
+    return user ? [{
+      id: user.id, username: user.username, displayName: user.displayName,
+      avatarUrl: user.avatarUrl, blockedAt: block.createdAt,
+    }] : [];
+  });
 }
 
 export async function unblockUser(blockerId: string, blockedId: string) {

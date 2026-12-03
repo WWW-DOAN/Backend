@@ -5,6 +5,16 @@ import * as friendService from './friend.service';
 
 const router = Router();
 
+/** GET /friends/blocked — người dùng do tài khoản hiện tại chặn */
+router.get('/blocked', authenticate, async (req: AuthReq, res: Response) => {
+  try {
+    const users = await friendService.getBlockedUsers(req.userId!);
+    res.json({ success: true, data: users });
+  } catch (e: any) {
+    res.status(400).json({ success: false, message: e.message });
+  }
+});
+
 /** GET /friends — danh sách bạn bè */
 router.get('/', authenticate, async (req: AuthReq, res: Response) => {
   try {

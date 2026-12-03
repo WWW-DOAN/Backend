@@ -334,6 +334,7 @@ app.post('/api/cloud/files', authenticate, (req, res) => proxy(req, res, `${conf
 app.delete('/api/cloud/files/:id', authenticate, (req, res) => proxy(req, res, `${config.services.chat}/cloud/files/${req.params.id}`, true));
 // Friend routes (protected)
 app.get('/api/friends', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/friends`));
+app.get('/api/friends/blocked', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/friends/blocked`));
 app.get('/api/friends/requests/pending', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/friends/requests/pending`));
 app.get('/api/friends/requests/sent', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/friends/requests/sent`));
 app.post('/api/friends/requests', authenticate, (req, res) => proxy(req, res, `${config.services.auth}/friends/requests`));
