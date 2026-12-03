@@ -41,6 +41,19 @@ export class AuthClientService extends BaseClient {
     return key ? { 'x-internal-api-key': key } : {};
   }
 
+  async isMessagingBlocked(userId: string, targetId: string): Promise<boolean> {
+    // A cached "allowed" result would let messages through immediately after blocking.
+    const result = await this.request<{ blocked: boolean }>({
+      method: 'GET',
+      path: '/friends/internal/block-status',
+      params: { userId, targetId },
+      headers: this.internalHeaders(),
+      timeout: 3000,
+    });
+    if (typeof result?.blocked !== 'boolean') throw new Error('Invalid block status response');
+    return result.blocked;
+  }
+
   async getUser(userId: string): Promise<UserInfo | null> {
     const cached = this.cache.get(userId);
     if (cached && Date.now() < cached.expiry) {

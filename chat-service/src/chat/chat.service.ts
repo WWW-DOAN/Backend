@@ -5,6 +5,7 @@ import { publishNewMessage } from '../rabbitmq';
 import { getRedisClient } from '../redis';
 import { config } from '../config';
 import { SYSTEM_ZAI_BOT_ID } from '../events/user-sync';
+import { ensureMessagingAllowed } from '../shared/messaging-permissions';
 
 const conversationRepo = () => AppDataSource.getRepository(Conversation);
 const memberRepo = () => AppDataSource.getRepository(ConversationMember);
@@ -38,7 +39,7 @@ export async function getConversationMessages(
 ) {
   const conversation = await conversationRepo().findOneBy({ id: conversationId });
   if (!conversation) throw new Error('Conversation not found');
-  
+
   const isMember = await memberRepo().findOneBy({ conversationId, userId });
   if (!isMember) throw new Error('You are not a member of this conversation');
   
@@ -114,6 +115,14 @@ export async function sendMessage(
   replyToId?: string | null,
   clientMessageId?: string | null
 ) {
+  const conversation = await conversationRepo().findOneBy({ id: conversationId });
+  if (!conversation) throw new Error('Conversation not found');
+
+  const isMember = await memberRepo().findOneBy({ conversationId, userId });
+  if (!isMember) throw new Error('You are not a member of this conversation');
+
+  await ensureMessagingAllowed(userId, conversation);
+
   if (clientMessageId) {
     const isDuplicate = await checkIdempotency(clientMessageId);
     if (isDuplicate) {
@@ -121,12 +130,6 @@ export async function sendMessage(
       if (existing) return existing;
     }
   }
-
-  const conversation = await conversationRepo().findOneBy({ id: conversationId });
-  if (!conversation) throw new Error('Conversation not found');
-  
-  const isMember = await memberRepo().findOneBy({ conversationId, userId });
-  if (!isMember) throw new Error('You are not a member of this conversation');
 
   // Thực thi cài đặt nhóm: chặn gửi tin nhắn / media với thành viên thường
   if (conversation.type === 'GROUP' && isMember.role !== 'OWNER' && isMember.role !== 'ADMIN') {

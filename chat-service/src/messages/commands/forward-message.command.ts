@@ -1,4 +1,6 @@
 import { v4 as uuid } from 'uuid';
+import { AppDataSource, Conversation } from '../../db';
+import { ensureMessagingAllowed } from '../../shared/messaging-permissions';
 import {
   ensureMember,
   forwardRepo,
@@ -38,6 +40,9 @@ export async function forwardMessage(
 
   for (const target of uniqueTargets) {
     await ensureMember(userId, target.conversation_id);
+    const conversation = await AppDataSource.getRepository(Conversation).findOneBy({ id: target.conversation_id });
+    if (!conversation) throw new Error('Conversation not found');
+    await ensureMessagingAllowed(userId, conversation);
   }
 
   const inserts = uniqueTargets.map((target) =>

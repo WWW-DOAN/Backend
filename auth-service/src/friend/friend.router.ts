@@ -1,9 +1,33 @@
-import { Router, Response } from 'express';
-import { body, param } from 'express-validator';
+import { Router, Request, Response, NextFunction } from 'express';
+import { body, param, query } from 'express-validator';
+import { timingSafeEqual } from 'node:crypto';
 import { authenticate, validate, AuthReq } from '../middleware';
 import * as friendService from './friend.service';
 
 const router = Router();
+
+// Read the authoritative block state on every send; never expose this lookup publicly.
+router.get('/internal/block-status',
+  (req: Request, res: Response, next: NextFunction) => {
+    const expected = Buffer.from(process.env.INTERNAL_API_KEY || '');
+    const provided = Buffer.from(req.get('x-internal-api-key') || '');
+    if (!expected.length || provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+      res.status(401).json({ message: 'Unauthorized' });
+      return;
+    }
+    next();
+  },
+  [query('userId').isUUID(), query('targetId').isUUID()],
+  validate,
+  async (req: Request, res: Response) => {
+    try {
+      const blocked = await friendService.isMessagingBlocked(req.query.userId as string, req.query.targetId as string);
+      res.json({ blocked });
+    } catch {
+      res.status(503).json({ message: 'Block status unavailable' });
+    }
+  }
+);
 
 /** GET /friends/blocked — người dùng do tài khoản hiện tại chặn */
 router.get('/blocked', authenticate, async (req: AuthReq, res: Response) => {

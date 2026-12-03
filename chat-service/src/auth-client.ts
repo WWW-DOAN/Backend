@@ -8,6 +8,10 @@ const authClient = new AuthClientService(config.authService.url);
 const AUTH_CACHE_TTL = 300; // 5 minutes
 const AUTH_CACHE_PREFIX = 'user:';
 
+export function isMessagingBlocked(userId: string, targetId: string) {
+  return authClient.isMessagingBlocked(userId, targetId);
+}
+
 function redisKey(userId: string) {
   return `${AUTH_CACHE_PREFIX}${userId}`;
 }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { AppDataSource, User, Block, Friendship, FriendRequest } from '../db';
-import { blockUser, unblockUser, getBlockedUsers, getFriends, sendRequest, respondToRequest } from '../friend/friend.service';
+import { blockUser, unblockUser, getBlockedUsers, getFriends, sendRequest, respondToRequest, isMessagingBlocked } from '../friend/friend.service';
 import * as notifications from '../friend/friend.notifications';
 
 // Uses a disposable database only; the application's database is never initialized.
@@ -47,6 +47,9 @@ test('friend blocking on MariaDB', { skip: !process.env.FRIEND_TEST_DB_HOST }, a
       { senderId: outsider.id, receiverId: a.id, status: 'pending' },
     ]);
     await blockUser(a.id, b.id);
+    assert.equal(await isMessagingBlocked(a.id, b.id), true);
+    assert.equal(await isMessagingBlocked(b.id, a.id), true);
+    assert.equal(await isMessagingBlocked(a.id, outsider.id), false);
     assert.equal(await friends.count(), 0);
     assert.equal(await requests.countBy({ status: 'cancelled' }), 2);
     assert.equal(await requests.countBy({ senderId: outsider.id, status: 'pending' }), 1);
@@ -78,11 +81,13 @@ test('friend blocking on MariaDB', { skip: !process.env.FRIEND_TEST_DB_HOST }, a
   await t.test('unblocking only removes the current user’s block and never restores friends', async () => {
     await blockUser(b.id, a.id);
     await unblockUser(a.id, b.id);
+    assert.equal(await isMessagingBlocked(a.id, b.id), true, 'the other user still has a block');
     assert.deepEqual(await getBlockedUsers(a.id), []);
     assert.equal((await getBlockedUsers(b.id))[0].id, a.id);
     await assert.rejects(sendRequest(a.id, b.id), /Cannot send request/);
     assert.deepEqual(await getFriends(a.id), []);
     await unblockUser(b.id, a.id);
+    assert.equal(await isMessagingBlocked(a.id, b.id), false);
     const fresh = await sendRequest(a.id, b.id);
     assert.equal(fresh.status, 'pending');
     assert.equal(await friends.count(), 0);

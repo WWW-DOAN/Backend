@@ -115,7 +115,7 @@ router.post('/:conversationId/messages',
       );
       res.status(201).json(message);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      res.status(e.statusCode || 400).json({ message: e.message, code: e.code });
     }
   }
 );
