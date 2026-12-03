@@ -81,4 +81,19 @@ public class ConversationAccessService {
             memberCache.remove(conversationId + ':' + userId);
         }
     }
+
+    /** Call permissions are never cached so a recent block takes effect immediately. */
+    public boolean canSignalCall(String userId, String conversationId) {
+        if (userId == null || userId.isBlank() || conversationId == null || conversationId.isBlank()
+                || internalApiKey == null || internalApiKey.isBlank()) return false;
+        try {
+            return restClient.get()
+                    .uri("/internal/conversations/{conversationId}/calls/access/{userId}", conversationId, userId)
+                    .header("x-internal-api-key", internalApiKey)
+                    .retrieve().toBodilessEntity().getStatusCode().is2xxSuccessful();
+        } catch (Exception ex) {
+            logger.debug("Call signal denied for user {} in conversation {}: {}", userId, conversationId, ex.getMessage());
+            return false;
+        }
+    }
 }

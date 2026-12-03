@@ -5,6 +5,7 @@ import { notifyCallStarted, notifyNewMessage } from '../notifier';
 import { cacheDelete, cacheDeletePattern } from '../redis';
 import { checkMembership } from './shared/conversation-context';
 import { countUnreadMessages } from './shared/unread-messages';
+import { ensureCallingAllowed } from '../shared/messaging-permissions';
 
 const ringingTimeoutMs = 30_000;
 const disconnectTimeoutMs = 20_000;
@@ -25,6 +26,12 @@ async function checkDirect(userId: string, conversationId: string) {
   await checkMembership(userId, conversationId);
   const conversation = await AppDataSource.getRepository(Conversation).findOneBy({ id: conversationId });
   if (conversation?.type !== 'DIRECT') throw new Error('Use group calls for group conversations');
+  return conversation;
+}
+
+export async function ensureDirectCallAllowed(userId: string, conversationId: string) {
+  const conversation = await checkDirect(userId, conversationId);
+  await ensureCallingAllowed(userId, conversation);
 }
 
 async function finishCall(conversationId: string, callId: string, userId: string, reason: string, onlyExpired = false) {
@@ -121,7 +128,7 @@ export function startDirectCallMonitor() {
 }
 
 export async function startCall(userId: string, conversationId: string, type: 'AUDIO' | 'VIDEO') {
-  await checkDirect(userId, conversationId);
+  await ensureDirectCallAllowed(userId, conversationId);
   await expireDirectCalls(conversationId);
   const call = await AppDataSource.transaction(async (manager) => {
     await manager.getRepository(Conversation).findOneOrFail({ where: { id: conversationId }, lock: { mode: 'pessimistic_write' } });
@@ -151,6 +158,7 @@ export async function getDirectCall(userId: string, conversationId: string, call
 }
 
 export async function joinCall(userId: string, conversationId: string, callId: string) {
+  await ensureDirectCallAllowed(userId, conversationId);
   const current = await getDirectCall(userId, conversationId, callId);
   if (current.status !== 'ONGOING') throw new Error('Call is no longer active');
   return AppDataSource.transaction(async (manager) => {
@@ -167,7 +175,13 @@ export async function joinCall(userId: string, conversationId: string, callId: s
 }
 
 export async function heartbeatCall(userId: string, conversationId: string, callId: string) {
-  await checkDirect(userId, conversationId);
+  try {
+    await ensureDirectCallAllowed(userId, conversationId);
+  } catch (error: any) {
+    if (error.code !== 'USER_BLOCKED') throw error;
+    const call = await finishCall(conversationId, callId, userId, 'blocked');
+    return { callId: call.id, status: call.status };
+  }
   return AppDataSource.transaction(async (manager) => {
     const repo = manager.getRepository(ConversationCall);
     const call = await repo.findOne({ where: { id: callId, conversationId }, lock: { mode: 'pessimistic_write' } });

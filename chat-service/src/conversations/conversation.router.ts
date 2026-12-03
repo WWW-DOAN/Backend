@@ -712,7 +712,7 @@ router.post('/:conversationId/calls',
       );
       res.status(201).json(result);
     } catch (e: any) {
-      res.status(400).json({ message: e.message });
+      res.status(e.statusCode || 400).json({ message: e.message, code: e.code });
     }
   }
 );
@@ -774,7 +774,7 @@ router.post('/:conversationId/calls/:callId/heartbeat', authenticate,
   [param('conversationId').isUUID(), param('callId').isUUID()], validate,
   async (req: AuthReq, res: Response) => {
     try { res.json(await heartbeatCall(req.userId!, req.params.conversationId, req.params.callId)); }
-    catch (error: any) { res.status(403).json({ message: error.message }); }
+    catch (error: any) { res.status(error.statusCode || 403).json({ message: error.message, code: error.code }); }
   });
 
 // 5.4 Tham gia cuộc gọi
@@ -794,7 +794,7 @@ router.post('/:conversationId/calls/:callId/join',
       );
       res.json(result);
     } catch (e: any) {
-      res.status(403).json({ message: e.message });
+      res.status(e.statusCode || 403).json({ message: e.message, code: e.code });
     }
   }
 );

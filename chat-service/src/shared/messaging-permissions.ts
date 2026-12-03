@@ -2,6 +2,14 @@ import { AppDataSource, Conversation, ConversationMember } from '../db';
 import { isMessagingBlocked } from '../auth-client';
 
 export async function ensureMessagingAllowed(userId: string, conversation: Conversation): Promise<void> {
+  return ensureDirectInteractionAllowed(userId, conversation, 'gửi tin nhắn');
+}
+
+export async function ensureCallingAllowed(userId: string, conversation: Conversation): Promise<void> {
+  return ensureDirectInteractionAllowed(userId, conversation, 'gọi điện');
+}
+
+async function ensureDirectInteractionAllowed(userId: string, conversation: Conversation, action: string): Promise<void> {
   if (conversation.type !== 'DIRECT') return;
 
   const members = await AppDataSource.getRepository(ConversationMember).find({
@@ -17,7 +25,7 @@ export async function ensureMessagingAllowed(userId: string, conversation: Conve
     });
   }
   if (blocked.some(Boolean)) {
-    throw Object.assign(new Error('Không thể gửi tin nhắn khi một trong hai người đang chặn người còn lại.'), {
+    throw Object.assign(new Error(`Không thể ${action} khi một trong hai người đang chặn người còn lại.`), {
       statusCode: 403, code: 'USER_BLOCKED',
     });
   }

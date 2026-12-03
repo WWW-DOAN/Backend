@@ -168,6 +168,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                         logger.warn("User {} bị từ chối SEND tới conversation {}", userId, conversationId);
                         return null;
                     }
+                    String destination = accessor.getDestination();
+                    if (destination != null && destination.startsWith("/app/call.")
+                            && !destination.equals("/app/call.hangup")
+                            && !conversationAccessService.canSignalCall(userId, conversationId)) {
+                        logger.warn("User {} bị từ chối tín hiệu gọi tới conversation {}", userId, conversationId);
+                        return null;
+                    }
                     return message;
                 }
 
